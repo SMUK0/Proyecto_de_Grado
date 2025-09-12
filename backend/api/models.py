@@ -1,6 +1,7 @@
 # backend/api/models.py
 from datetime import date
 from django.db import models
+from django.core.validators import MinValueValidator, MaxValueValidator
 
 
 # ------------ Núcleo (usuarios/roles) ------------
@@ -291,5 +292,86 @@ class PLNProceso(models.Model):
 
     class Meta:
         db_table = "pln_procesos"
+
     def __str__(self):
         return f"PLN {self.id_proceso} (sesión {self.sesion_id})"
+
+
+# ------------ Módulo Pacientes (HU #1, #6, #16) ------------
+class Disponibilidad(models.Model):
+    """
+    HU #1: Días y horas disponibles del Paciente.
+    """
+    DIAS = (
+        (0, "Lunes"), (1, "Martes"), (2, "Miércoles"),
+        (3, "Jueves"), (4, "Viernes"), (5, "Sábado"), (6, "Domingo"),
+    )
+    id_disponibilidad = models.AutoField(primary_key=True)
+    paciente = models.ForeignKey(
+        Paciente, on_delete=models.CASCADE, db_column="id_paciente", related_name="disponibilidades"
+    )
+    dia_semana = models.PositiveSmallIntegerField(
+        choices=DIAS, validators=[MinValueValidator(0), MaxValueValidator(6)]
+    )
+    hora_inicio = models.TimeField()
+    hora_fin = models.TimeField()
+    activo = models.BooleanField(default=True)
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "disponibilidades"
+        ordering = ("paciente", "dia_semana", "hora_inicio")
+        unique_together = ("paciente", "dia_semana", "hora_inicio", "hora_fin")
+
+    def __str__(self):
+        return f"{self.paciente} - {self.get_dia_semana_display()} {self.hora_inicio}-{self.hora_fin}"
+
+
+class SolicitudCita(models.Model):
+    """
+    HU #6: Solicitud de reprogramación o cancelación (sin elegir nuevo horario).
+    """
+    TIPOS = (("reprogramacion", "Reprogramación"), ("cancelacion", "Cancelación"))
+    ESTADOS = (("pendiente", "Pendiente"), ("aprobada", "Aprobada"), ("rechazada", "Rechazada"))
+
+    id_solicitud = models.AutoField(primary_key=True)
+    paciente = models.ForeignKey(
+        Paciente, on_delete=models.CASCADE, db_column="id_paciente", related_name="solicitudes"
+    )
+    cita = models.ForeignKey(
+        Cita, on_delete=models.CASCADE, db_column="id_cita", related_name="solicitudes"
+    )
+    tipo = models.CharField(max_length=20, choices=TIPOS)
+    motivo = models.TextField(blank=True, null=True)
+    estado = models.CharField(max_length=20, choices=ESTADOS, default="pendiente")
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "solicitudes_cita"
+        ordering = ("-creado_en",)
+
+    def __str__(self):
+        return f"{self.tipo} de {self.cita} ({self.estado})"
+
+
+class DiarioPermiso(models.Model):
+    """
+    HU #16: Otorgar o revocar permiso para que el psicólogo vea el diario del paciente.
+    Un registro por (paciente, psicólogo asignado).
+    """
+    id_permiso = models.AutoField(primary_key=True)
+    paciente = models.ForeignKey(
+        Paciente, on_delete=models.CASCADE, db_column="id_paciente", related_name="permisos_diario"
+    )
+    psicologo = models.ForeignKey(
+        Psicologo, on_delete=models.CASCADE, db_column="id_psicologo", related_name="permisos_diario"
+    )
+    permitido = models.BooleanField(default=False)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "diario_permisos"
+        unique_together = ("paciente", "psicologo")
+
+    def __str__(self):
+        return f"Permiso diario {self.paciente} → {self.psicologo}: {'SÍ' if self.permitido else 'NO'}"
