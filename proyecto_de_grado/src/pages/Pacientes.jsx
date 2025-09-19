@@ -8,7 +8,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import "../styles/home.css";
 
-const DIAS = ["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"];
+const DIAS = ["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];
 
 export default function Pacientes() {
   const [slots, setSlots] = useState([]);

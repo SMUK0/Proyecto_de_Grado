@@ -1,4 +1,6 @@
 # backend/api/views.py
+from datetime import timedelta
+
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework import viewsets, filters, status
@@ -10,7 +12,7 @@ from django.core.exceptions import PermissionDenied
 from .models import Psicologo, Paciente, Cita
 from .serializers import PsicologoSerializer, PacienteSerializer, CitaSerializer
 
-# >>> NUEVO: modelos/serializers del módulo Pacientes
+# >>> Módulo Pacientes (HU #1, #5, #6, #16)
 from .models import Disponibilidad, SolicitudCita, DiarioPermiso, Usuario
 from .serializers import (
     DisponibilidadSerializer,
@@ -18,8 +20,9 @@ from .serializers import (
     DiarioPermisoSerializer,
 )
 
-# ----------------- Lo que ya tenías -----------------
+# ----------------- Home (público) -----------------
 @api_view(["GET"])
+@permission_classes([AllowAny])
 def home_info(request):
     return Response({
         "brand": "Resoluciones Integrales",
@@ -37,12 +40,19 @@ def home_info(request):
         "contact": {"whatsapp": "https://walink.co/e3e2a6"},
     })
 
+# ----------------- Auth / Perfil -----------------
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def me(request):
     u = request.user
-    return Response({"username": u.username, "email": u.email})
+    return Response({
+        "username": u.username,
+        "email": u.email,
+        "is_staff": u.is_staff,
+        "is_superuser": u.is_superuser,
+    })
 
+# ----------------- CRUD básicos -----------------
 class PsicologoViewSet(viewsets.ModelViewSet):
     queryset = Psicologo.objects.all().order_by("id_psicologo")
     serializer_class = PsicologoSerializer
@@ -61,8 +71,7 @@ class CitaViewSet(viewsets.ModelViewSet):
     filter_backends = [filters.SearchFilter]
     search_fields = ["paciente__nombre","paciente__apellido","psicologo__nombre","psicologo__apellido"]
 
-
-# ----------------- NUEVO: helper para mapear request -> Paciente -----------------
+# ----------------- Helper: resolver paciente -----------------
 def _get_paciente_from_request(request):
     """
     Mapea request.user.email -> Usuario.correo_electronico -> Paciente.
@@ -84,8 +93,7 @@ def _get_paciente_from_request(request):
             raise PermissionDenied("Paciente no encontrado.")
     raise PermissionDenied("No se pudo identificar al paciente asociado al usuario.")
 
-
-# ----------------- NUEVO (HU #1): Disponibilidad del Paciente -----------------
+# ----------------- HU #1: Disponibilidad -----------------
 class DisponibilidadViewSet(viewsets.ModelViewSet):
     serializer_class = DisponibilidadSerializer
     permission_classes = [IsAuthenticated]
@@ -102,8 +110,7 @@ class DisponibilidadViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("La hora de inicio debe ser menor a la hora fin.")
         serializer.save(paciente=p)
 
-
-# ----------------- NUEVO (HU #5): Próxima cita (para notificación) -----------------
+# ----------------- HU #5: Próxima cita -----------------
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def proxima_cita(request):
@@ -125,8 +132,7 @@ def proxima_cita(request):
         "estado": cita.estado
     })
 
-
-# ----------------- NUEVO (HU #6): Solicitud reprogramación/cancelación -----------------
+# ----------------- HU #6: Solicitud reprogramación/cancelación -----------------
 class SolicitudCitaViewSet(viewsets.ModelViewSet):
     serializer_class = SolicitudCitaSerializer
     permission_classes = [IsAuthenticated]
@@ -144,8 +150,7 @@ class SolicitudCitaViewSet(viewsets.ModelViewSet):
         p = _get_paciente_from_request(self.request)
         serializer.save(paciente=p, estado="pendiente")
 
-
-# ----------------- NUEVO (HU #16): Permiso para ver diario -----------------
+# ----------------- HU #16: Permiso para ver diario -----------------
 @api_view(["GET", "PUT"])
 @permission_classes([IsAuthenticated])
 def diario_permiso(request):
@@ -168,4 +173,26 @@ def diario_permiso(request):
         "psicologo_id": psic.id_psicologo,
         "permitido": obj.permitido,
         "actualizado_en": obj.actualizado_en
+    })
+
+# ----------------- Panel Admin: KPIs -----------------
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def admin_kpis(request):
+    if not request.user.is_staff:
+        return Response({"detail": "No autorizado"}, status=403)
+
+    now = timezone.now()
+    today = now.date()
+
+    total_pacientes = Paciente.objects.count()
+    citas_hoy = Cita.objects.filter(fecha_hora__date=today).count()
+    citas_pendientes = Cita.objects.filter(estado="pendiente").count()
+    solicitudes_pendientes = SolicitudCita.objects.filter(estado="pendiente").count()
+
+    return Response({
+        "total_pacientes": total_pacientes,
+        "citas_hoy": citas_hoy,
+        "citas_pendientes": citas_pendientes,
+        "solicitudes_pendientes": solicitudes_pendientes,
     })

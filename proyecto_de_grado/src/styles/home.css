@@ -200,3 +200,54 @@ main, section, header, footer{ margin-left: 0; margin-right: 0; }
 }
 .switch input:checked + .slider{background:#22c55e}
 .switch input:checked + .slider:before{transform:translateX(20px)}
+
+/* ===================================================== */
+/* ==================== ADMIN STYLES =================== */
+/* ===================================================== */
+
+/* Layouts para tarjetas */
+.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width: 980px){
+  .grid-4{grid-template-columns:1fr 1fr}
+  .grid-2{grid-template-columns:1fr}
+}
+
+/* Variante de tarjeta tipo “glass” para el panel */
+.card--glass{
+  background: linear-gradient(180deg, #0f1b30, #0c1528);
+  border:1px solid rgba(255,255,255,.10);
+  border-radius:16px;
+  box-shadow: var(--shadow);
+}
+
+/* KPIs */
+.kpi{padding:16px;display:flex;flex-direction:column;gap:4px;min-height:110px}
+.kpi-value{font-size:32px;font-weight:800;line-height:1}
+.kpi-title{opacity:.9}
+.kpi-sub{opacity:.65;font-size:.9rem}
+
+/* Tabla “suave” */
+.table{width:100%;border-collapse:separate;border-spacing:0 8px;margin-top:10px}
+.table th{font-weight:700;text-align:left;opacity:.85;padding:4px 8px}
+.table td{
+  background:color-mix(in oklab,var(--panel) 93%, transparent);
+  border:1px solid color-mix(in oklab,var(--text) 10%, transparent);
+  padding:10px;border-radius:12px
+}
+.table tr td:first-child{border-top-left-radius:12px;border-bottom-left-radius:12px}
+.table tr td:last-child{border-top-right-radius:12px;border-bottom-right-radius:12px}
+
+/* Badges y utilidades */
+.badge{
+  padding:4px 10px;border-radius:999px;
+  border:1px solid color-mix(in oklab,var(--text) 14%, transparent);
+  background:color-mix(in oklab,var(--panel) 90%, transparent);
+  font-size:.85rem
+}
+.truncate{max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Acciones rápidas */
+.quick-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+/* mantenemos tu .chip original y añadimos solo un hover bonito */
+.chip:hover{transform:translateY(-1px)}

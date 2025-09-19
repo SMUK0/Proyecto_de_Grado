@@ -3,7 +3,8 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import Panel from "./pages/Panel";
-import Pacientes from "./pages/Pacientes"; // ⬅️ agregado
+import Pacientes from "./pages/Pacientes";
+import Admin from "./pages/Admin"; // ⬅️ nuevo
 import { getAccess } from "./services/auth";
 
 function PrivateRoute({ children }) {
@@ -14,9 +15,11 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        {/* Lo que ya tenías */}
+        {/* Rutas públicas */}
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<Login />} />
+
+        {/* Rutas privadas */}
         <Route
           path="/panel"
           element={
@@ -26,7 +29,6 @@ export default function App() {
           }
         />
 
-        {/* ⬇️ Agregado: módulo de Pacientes (protegido) */}
         <Route
           path="/pacientes"
           element={
@@ -36,7 +38,17 @@ export default function App() {
           }
         />
 
-        {/* ⬇️ Agregado: placeholder del Diario (protegido) */}
+        {/* Panel de administración (en español y mejorado) */}
+        <Route
+          path="/admin"
+          element={
+            <PrivateRoute>
+              <Admin />
+            </PrivateRoute>
+          }
+        />
+
+        {/* Placeholder del Diario (HU #15) */}
         <Route
           path="/diario"
           element={
@@ -49,6 +61,7 @@ export default function App() {
           }
         />
 
+        {/* Catch-all */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
