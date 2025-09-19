@@ -62,3 +62,18 @@ export const setPermisoDiario = async (permitido) => {
   if (!res.ok) throw new Error("No se pudo actualizar el permiso");
   return res.json();
 };
+
+// ---------------- Cancelar cita (nuevo) ----------------
+export const cancelarCita = async (
+  citaId,
+  motivo = "Cancelada por paciente — esperando reprogramación"
+) => {
+  // Este endpoint es de acción sobre la cita, no necesita paciente_id.
+  const res = await apiFetch(`/citas/${citaId}/cancelar/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ motivo }),
+  });
+  if (!res.ok) throw new Error("No se pudo cancelar la cita");
+  return res.json(); // devuelve la cita actualizada
+};

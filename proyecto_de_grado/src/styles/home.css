@@ -251,3 +251,49 @@ main, section, header, footer{ margin-left: 0; margin-right: 0; }
 .quick-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 /* mantenemos tu .chip original y añadimos solo un hover bonito */
 .chip:hover{transform:translateY(-1px)}
+
+.grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+@media (max-width: 1024px){.grid-3{grid-template-columns:1fr}}
+
+.diario-toolbar{display:flex;gap:12px;align-items:center;margin:8px 0 14px}
+.diario-search{max-width:340px}
+.diario-actions{margin-left:auto;display:flex;gap:8px}
+.diario-grid{display:grid;grid-template-columns:320px 1fr;gap:18px;align-items:stretch}
+@media (max-width:980px){.diario-grid{grid-template-columns:1fr}}
+.diario-list{border:1px solid rgba(255,255,255,.08);border-radius:14px;background:linear-gradient(180deg,#0f1b2e,#0c1528);padding:12px;height:calc(100vh - 260px);overflow:auto}
+.diario-list-title{font-size:.9rem;opacity:.9;margin:4px 0 10px}
+.diario-item{cursor:pointer;user-select:none}
+.diario-item.active{border-color:rgba(109,182,255,.45);background:rgba(109,182,255,.08)}
+.diario-item-title{font-weight:700}
+.diario-item-meta{font-size:.85rem;opacity:.7}
+.diario-editor{display:flex;flex-direction:column;gap:10px;min-height:calc(100vh - 260px)}
+.diario-title{font-size:1.1rem;font-weight:700}
+.diario-content{height:100%;min-height:420px;resize:vertical;line-height:1.5}
+
+/* ===================================================== */
+/* ======= PACIENTES: Próxima cita / Cancelar cita ===== */
+/* ===================================================== */
+
+.cita-row{
+  display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;
+}
+.cita-info{
+  display:flex;flex-direction:column;gap:6px;
+}
+.cita-actions{
+  display:flex;gap:8px;
+}
+
+.btn--danger{
+  background:#ef4444; color:#fff;
+  border:1px solid rgba(255,255,255,.12);
+}
+.btn--danger:hover{ filter: brightness(1.06); }
+
+/* variantes de badge (usando tu .badge base) */
+.badge--danger{
+  background:#7f1d1d; color:#fecaca; border:1px solid #ef444433;
+}
+.badge--ok{
+  background:#103a2a; color:#a7f3d0; border:1px solid #10b98133;
+}

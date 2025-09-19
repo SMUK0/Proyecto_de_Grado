@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import {
   getDisponibilidades, createDisponibilidad, deleteDisponibilidad,
   getProximaCita, crearSolicitudCita,
-  getPermisoDiario, setPermisoDiario
+  getPermisoDiario, setPermisoDiario,
+  cancelarCita,                               // ⬅️ NUEVO
 } from "../services/pacientes";
 import { useNavigate } from "react-router-dom";
 import "../styles/home.css";
@@ -18,6 +19,8 @@ export default function Pacientes() {
   const [loadingSlots, setLoadingSlots] = useState(true);
 
   const [nextAppt, setNextAppt] = useState(null);
+  const [cancelLoading, setCancelLoading] = useState(false);   // ⬅️ NUEVO
+
   const [solTipo, setSolTipo] = useState("reprogramacion");
   const [solMotivo, setSolMotivo] = useState("");
   const [solOk, setSolOk] = useState("");
@@ -38,7 +41,8 @@ export default function Pacientes() {
 
       try {
         const ap = await getProximaCita();
-        setNextAppt(ap);
+        // normalizamos: si no trae cita, dejamos null
+        setNextAppt(ap && ap.has_next ? ap : (ap?.id ? ap : null));
       } catch {}
 
       try {
@@ -80,12 +84,12 @@ export default function Pacientes() {
   async function enviarSolicitud(e){
     e.preventDefault();
     setSolOk("");
-    if (!nextAppt?.has_next) { alert("No tienes una cita pendiente."); return; }
+    if (!nextAppt?.has_next && !nextAppt?.id_cita) { alert("No tienes una cita pendiente."); return; }
     try {
       await crearSolicitudCita({
         tipo: solTipo,
         motivo: solMotivo,
-        cita: nextAppt.id_cita
+        cita: nextAppt.id_cita ?? nextAppt.id,   // por si el backend responde como id
       });
       setSolOk("Solicitud enviada. Te avisaremos por el mismo medio.");
       setSolMotivo("");
@@ -100,6 +104,40 @@ export default function Pacientes() {
       setTimeout(()=>setPermisoMsg(""), 1500);
     } catch (e) { alert(e.message); }
   }
+
+  // ⬇️ NUEVO: cancelar cita con confirmación
+  async function onCancelAppointment() {
+    if (!nextAppt || (!nextAppt.has_next && !nextAppt.id_cita)) return;
+    const ok = confirm(
+      "¿Seguro que deseas cancelar tu cita?\nQuedará como 'cancelada' y el consultorio te reprogramará."
+    );
+    if (!ok) return;
+
+    try {
+      setCancelLoading(true);
+      const citaId = nextAppt.id_cita ?? nextAppt.id;
+      const updated = await cancelarCita(
+        citaId,
+        "Cancelada por paciente — esperando reprogramación"
+      );
+
+      // Actualizamos la UI. Mantenemos la forma original y añadimos estado.
+      setNextAppt(prev => ({
+        ...(prev || {}),
+        has_next: true,                           // seguimos mostrando el bloque
+        id_cita: prev?.id_cita ?? updated?.id ?? citaId,
+        fecha_hora: prev?.fecha_hora ?? updated?.fecha_hora ?? updated?.inicio ?? updated?.fecha ?? new Date().toISOString(),
+        psicologo: prev?.psicologo ?? updated?.psicologo_nombre ?? updated?.psicologo ?? "—",
+        estado: updated?.estado ?? "cancelada",
+      }));
+    } catch (e) {
+      alert("No se pudo cancelar la cita.");
+    } finally {
+      setCancelLoading(false);
+    }
+  }
+
+  const fechaStr = (iso) => new Date(iso).toLocaleString();
 
   return (
     <div className="container" style={{marginTop: 24, marginBottom: 40}}>
@@ -143,25 +181,81 @@ export default function Pacientes() {
         </div>
       </section>
 
-      {/* Próxima cita y solicitud */}
+      {/* Próxima cita + cancelar + solicitud */}
       <section className="card card--glass" style={{padding: 16, marginTop: 16}}>
         <h2 style={{marginTop:0}}>Mi próxima cita</h2>
-        {!nextAppt || !nextAppt.has_next ? (
+
+        {!nextAppt || (!nextAppt.has_next && !nextAppt.id_cita) ? (
           <p className="muted">No tienes una cita pendiente.</p>
         ) : (
           <>
-            <p><b>Fecha y hora:</b> {new Date(nextAppt.fecha_hora).toLocaleString()}</p>
-            <p><b>Psicólogo(a):</b> {nextAppt.psicologo}</p>
-
-            <form onSubmit={enviarSolicitud} style={{marginTop: 10, display:"grid", gap:10}}>
-              <div style={{display:"flex", gap:10}}>
-                <label><input type="radio" name="tipo" value="reprogramacion" checked={solTipo==="reprogramacion"} onChange={()=>setSolTipo("reprogramacion")} /> Reprogramación</label>
-                <label><input type="radio" name="tipo" value="cancelacion" checked={solTipo==="cancelacion"} onChange={()=>setSolTipo("cancelacion")} /> Cancelación</label>
+            {/* fila superior con datos y botón cancelar */}
+            <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", gap:12}}>
+              <div>
+                <p style={{margin:"0 0 6px"}}><b>Fecha y hora:</b> {fechaStr(nextAppt.fecha_hora)}</p>
+                <p style={{margin:"0 0 6px"}}><b>Psicólogo(a):</b> {nextAppt.psicologo}</p>
+                {nextAppt.estado && (
+                  <p style={{margin:0}}>
+                    <b>Estado:</b>{" "}
+                    <span
+                      className={`badge ${nextAppt.estado === "cancelada" ? "badge--danger" : "badge--ok"}`}
+                    >
+                      {nextAppt.estado === "cancelada"
+                        ? "Cancelada (esperando reprogramación)"
+                        : (nextAppt.estado || "Pendiente")}
+                    </span>
+                  </p>
+                )}
               </div>
-              <textarea className="input" rows={3} placeholder="Motivo (opcional)" value={solMotivo} onChange={e=>setSolMotivo(e.target.value)} />
-              <button className="btn btn--primary">Enviar solicitud</button>
-              {solOk && <span className="muted">{solOk}</span>}
-            </form>
+
+              {nextAppt.estado !== "cancelada" && (
+                <button
+                  className="btn btn--danger"
+                  onClick={onCancelAppointment}
+                  disabled={cancelLoading}
+                  title="Cancelar esta cita"
+                >
+                  {cancelLoading ? "Cancelando…" : "Cancelar cita"}
+                </button>
+              )}
+            </div>
+
+            {/* Si ya está cancelada, ocultamos el formulario de solicitud */}
+            {nextAppt.estado !== "cancelada" && (
+              <form onSubmit={enviarSolicitud} style={{marginTop: 16, display:"grid", gap:10}}>
+                <div style={{display:"flex", gap:10}}>
+                  <label>
+                    <input
+                      type="radio"
+                      name="tipo"
+                      value="reprogramacion"
+                      checked={solTipo==="reprogramacion"}
+                      onChange={()=>setSolTipo("reprogramacion")}
+                    />{" "}
+                    Reprogramación
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="tipo"
+                      value="cancelacion"
+                      checked={solTipo==="cancelacion"}
+                      onChange={()=>setSolTipo("cancelacion")}
+                    />{" "}
+                    Cancelación
+                  </label>
+                </div>
+                <textarea
+                  className="input"
+                  rows={3}
+                  placeholder="Motivo (opcional)"
+                  value={solMotivo}
+                  onChange={e=>setSolMotivo(e.target.value)}
+                />
+                <button className="btn btn--primary">Enviar solicitud</button>
+                {solOk && <span className="muted">{solOk}</span>}
+              </form>
+            )}
           </>
         )}
       </section>

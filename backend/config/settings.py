@@ -29,7 +29,7 @@ INSTALLED_APPS = [
     # Terceros
     "rest_framework",
     "corsheaders",
-
+    
     # Propias
     "api",
 ]

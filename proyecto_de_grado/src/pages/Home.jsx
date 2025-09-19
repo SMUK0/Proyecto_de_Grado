@@ -1,5 +1,6 @@
 // src/pages/Home.jsx
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";      // ⬅️ añadido
 import "../styles/home.css";
 
 const API = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000/api";
@@ -54,7 +55,10 @@ export default function Home() {
             <img className="nav__logo" src="/logo-ri.png" alt="Logo" />
             <span>Resoluciones Integrales</span>
           </div>
-          <nav>
+          <nav style={{ display: "flex", gap: 8 }}>
+            {/* ⬇️ botón para el módulo del psicólogo */}
+            <Link className="btn btn--ghost" to="/psicologo">Psicólogo</Link>
+            {/* login puede quedar como <a> o también como <Link to="/login"> */}
             <a className="btn btn--ghost" href="/login">Login</a>
           </nav>
         </div>
