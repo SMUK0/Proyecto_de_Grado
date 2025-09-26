@@ -8,6 +8,7 @@ import Pacientes from "./pages/Pacientes";
 import Admin from "./pages/Admin";
 import Psicologo from "./pages/Psicologo";
 import DiarioEmocional from "./pages/DiarioEmocional";
+import HistorialGrabaciones from "./pages/HistorialGrabaciones"; // ⬅️ NUEVO
 
 import { getAccess } from "./services/auth";
 
@@ -58,6 +59,16 @@ export default function App() {
           element={
             <PrivateRoute>
               <DiarioEmocional />
+            </PrivateRoute>
+          }
+        />
+
+        {/* Historial de grabaciones */}
+        <Route
+          path="/grabaciones"
+          element={
+            <PrivateRoute>
+              <HistorialGrabaciones />
             </PrivateRoute>
           }
         />

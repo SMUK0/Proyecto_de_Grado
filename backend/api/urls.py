@@ -18,18 +18,23 @@ from .views import (
     agenda_semanal, citas_sugeridas, crear_paciente,
     diarios_psicologo, sesiones_psicologo,
 
-    # ⬇️ NUEVO: Diario emocional (ViewSet)
+    # Diario emocional (ViewSet)
     DiarioEmocionalViewSet,
+
+    # KPIs admin (usado por tu Admin.jsx)
+    admin_kpis,
 )
 
 router = DefaultRouter()
 router.register(r"psicologos", PsicologoViewSet, basename="psicologo")
 router.register(r"pacientes", PacienteViewSet, basename="paciente")
 router.register(r"citas", CitaViewSet, basename="cita")
+
 # HU #1 y #6 (paciente)
 router.register(r"disponibilidades", DisponibilidadViewSet, basename="disponibilidad")
 router.register(r"solicitudes-cita", SolicitudCitaViewSet, basename="solicitud-cita")
-# ⬇️ NUEVO: Diario emocional (CRUD)
+
+# Diario emocional (CRUD)
 router.register(r"diario-emocional", DiarioEmocionalViewSet, basename="diario-emocional")
 
 urlpatterns = [
@@ -45,8 +50,8 @@ urlpatterns = [
     path("auth/me/", me, name="auth-me"),
 
     # Endpoints específicos del Paciente
-    path("pacientes/proxima-cita/", proxima_cita, name="proxima-cita"),        # HU #5
-    path("pacientes/diario/permiso/", diario_permiso, name="diario-permiso"),   # HU #16
+    path("pacientes/proxima-cita/", proxima_cita, name="proxima-cita"),          # HU #5
+    path("pacientes/diario/permiso/", diario_permiso, name="diario-permiso"),    # HU #16
 
     # ====== Panel del Psicólogo ======
     path("psicologos/agenda/", agenda_semanal, name="agenda-semanal"),
@@ -54,4 +59,7 @@ urlpatterns = [
     path("pacientes/crear/", crear_paciente, name="crear-paciente"),
     path("psicologos/diarios/", diarios_psicologo, name="diarios-psicologo"),
     path("psicologos/sesiones/", sesiones_psicologo, name="sesiones-psicologo"),
+
+    # ====== Admin KPIs (para Admin.jsx) ======
+    path("admin/kpis/", admin_kpis, name="admin-kpis"),
 ]

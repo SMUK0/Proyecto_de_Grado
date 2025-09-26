@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, time
 
 from rest_framework.decorators import api_view, permission_classes, action
 from rest_framework.response import Response
-from rest_framework import viewsets, filters, status
+from rest_framework import viewsets, filters, status, pagination
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from django.utils import timezone
 from django.core.exceptions import PermissionDenied
@@ -21,20 +21,16 @@ from .serializers import (
 )
 
 # >>> Módulo Psicólogo (agenda, diarios, sesiones)
-# Serializers “lite”/panel
 from .serializers import (
     PacienteCreateSerializer,
     CitaLiteSerializer,
     DiarioEmocionalSerializer,
     SesionSerializer,
 )
-# Modelos usados por el panel
 from .models import DiarioEmocional
 try:
-    # en varios proyectos tu tabla aparece como “sesiones”
     from .models import Sesiones as Sesion
 except Exception:
-    # o a veces como “Sesion”
     from .models import Sesion
 
 
@@ -83,7 +79,6 @@ class PsicologoViewSet(viewsets.ModelViewSet):
 class PacienteViewSet(viewsets.ModelViewSet):
     queryset = Paciente.objects.all().order_by("id_paciente")
     serializer_class = PacienteSerializer
-    # ⬇️ activamos búsqueda por nombre, apellido, celular (útil para seleccionar por NOMBRE desde el front)
     filter_backends = [filters.SearchFilter]
     search_fields = ["nombre", "apellido", "numero_celular"]
 
@@ -103,13 +98,11 @@ class CitaViewSet(viewsets.ModelViewSet):
         """
         cita = self.get_object()
 
-        # Permitir staff/superuser; si no, validar que el user sea el paciente dueño
         if not (request.user.is_staff or request.user.is_superuser):
             p = _get_paciente_from_request(request)
             if cita.paciente_id != p.id_paciente:
                 raise PermissionDenied("No puedes cancelar una cita que no es tuya.")
 
-        # Cambiar estado (opcional: evitar repetir)
         if cita.estado != "cancelada":
             cita.estado = "cancelada"
             cita.save(update_fields=["estado"])
@@ -120,9 +113,12 @@ class CitaViewSet(viewsets.ModelViewSet):
 # ----------------- Helper: resolver paciente -----------------
 def _get_paciente_from_request(request):
     """
-    Mapea request.user.email -> Usuario.correo_electronico -> Paciente.
-    Alternativamente acepta ?paciente_id=... (útil en pruebas/admin).
+    Mapea request.user.email -> Usuario -> Paciente.
+    Alternativamente acepta:
+      - ?paciente_id=
+      - body.paciente (POST/PATCH)
     """
+    # 1) por email del usuario autenticado
     user = getattr(request, "user", None)
     if user and getattr(user, "email", None):
         u = Usuario.objects.filter(correo_electronico=user.email).first()
@@ -131,12 +127,18 @@ def _get_paciente_from_request(request):
             if p:
                 return p
 
-    pid = request.query_params.get("paciente_id") or request.data.get("paciente_id")
+    # 2) por query param
+    pid = request.query_params.get("paciente_id")
+    # 3) por body
+    if not pid:
+        pid = request.data.get("paciente") or request.data.get("paciente_id")
+
     if pid:
         try:
             return Paciente.objects.get(pk=pid)
         except Paciente.DoesNotExist:
             raise PermissionDenied("Paciente no encontrado.")
+
     raise PermissionDenied("No se pudo identificar al paciente asociado al usuario.")
 
 
@@ -174,7 +176,7 @@ def proxima_cita(request):
         return Response({"has_next": False})
     return Response({
         "has_next": True,
-        "id": cita.id_cita,          # ayuda al front
+        "id": cita.id_cita,
         "id_cita": cita.id_cita,
         "fecha_hora": cita.fecha_hora,
         "psicologo": f"{cita.psicologo.nombre} {cita.psicologo.apellido}",
@@ -256,7 +258,6 @@ def admin_kpis(request):
 # ======================================================================
 
 def _monday(dt_aware: datetime) -> datetime:
-    """Devuelve el lunes (00:00) de la semana del datetime 'dt_aware' (tz-aware)."""
     d = dt_aware.date()
     monday = d - timedelta(days=d.weekday())
     return datetime.combine(monday, time(0, 0), tzinfo=dt_aware.tzinfo)
@@ -282,7 +283,6 @@ def agenda_semanal(request):
 
     if start_param:
         try:
-            # acepta "YYYY-MM-DD"
             start_dt = timezone.make_aware(datetime.fromisoformat(start_param))
         except Exception:
             return Response({"detail": "start inválido (YYYY-MM-DD)"}, status=400)
@@ -298,7 +298,6 @@ def agenda_semanal(request):
                      fecha_hora__lt=end_week)
              .order_by("fecha_hora"))
 
-    # Agrupar por día
     days = []
     for i in range(7):
         d0 = start_week + timedelta(days=i)
@@ -306,7 +305,7 @@ def agenda_semanal(request):
         cday = [CitaLiteSerializer(c).data for c in citas if d0 <= c.fecha_hora < d1]
         days.append({
             "date": d0.date().isoformat(),
-            "weekday": d0.weekday(),  # 0=lunes
+            "weekday": d0.weekday(),
             "citas": cday
         })
 
@@ -346,7 +345,6 @@ def citas_sugeridas(request):
     slots = []
     cur = start
     while cur < end:
-        # solo horarios de 9 a 17, cada 60 min
         if 9 <= cur.hour <= 16:
             cand = cur.replace(minute=0, second=0, microsecond=0)
             if cand not in existentes_set and cand >= tznow:
@@ -362,9 +360,52 @@ def crear_paciente(request):
     """
     POST /api/pacientes/crear/
     Body: {nombre, apellido, numero_celular, direccion, fecha_nacimiento,
-           trastorno_salud_mental, prioridad_clinica, psicologo}
+           trastorno_salud_mental, prioridad_clinica, psicologo? }
+
+    Si no llega 'psicologo', se intenta inferir desde:
+      1) ?psicologo_id= en la URL
+      2) Usuario logueado (por email) -> Psicologo
     """
-    s = PacienteCreateSerializer(data=request.data)
+    data = request.data.copy()
+
+    # 1) si viene por query
+    if not data.get("psicologo"):
+        qid = request.query_params.get("psicologo_id")
+        if qid:
+            data["psicologo"] = qid
+
+    # 2) inferir por usuario/email si aún no hay valor
+    if not data.get("psicologo"):
+        ps = None
+        try:
+            # Intento directo por email en el modelo Psicologo
+            try:
+                ps = Psicologo.objects.filter(correo_electronico=request.user.email).first()
+            except Exception:
+                ps = None
+            if not ps:
+                try:
+                    ps = Psicologo.objects.filter(email=request.user.email).first()
+                except Exception:
+                    ps = None
+        except Exception:
+            ps = None
+
+        # Si falla, intentamos por Usuario auxiliar (si existiera vínculo)
+        if not ps:
+            try:
+                u = Usuario.objects.filter(correo_electronico=request.user.email).first()
+                if u:
+                    # Si tu modelo Psicologo tiene FK a Usuario, ajusta aquí.
+                    # Este bloque es tolerante: no rompe si no existe.
+                    ps = getattr(u, "psicologo", None)
+            except Exception:
+                ps = None
+
+        if ps:
+            data["psicologo"] = getattr(ps, "id_psicologo", getattr(ps, "pk", None))
+
+    s = PacienteCreateSerializer(data=data)
     if s.is_valid():
         obj = s.save()
         return Response(PacienteCreateSerializer(obj).data, status=201)
@@ -376,18 +417,28 @@ def crear_paciente(request):
 def diarios_psicologo(request):
     """
     GET /api/psicologos/diarios/?psicologo_id=1
-    Lista los diarios de pacientes del psicólogo.
-    Si manejas permisos de diario por 'DiarioPermiso' o similar,
-    aquí podrías filtrar sólo los permitidos.
+    Lista diarios de pacientes del psicólogo.
+    - Staff: ve todos los diarios de sus pacientes.
+    - Psicólogo normal: sólo si DiarioPermiso.permitido=True (HU #16).
     """
     try:
         psicologo_id = int(request.GET.get("psicologo_id", "0"))
     except Exception:
         return Response({"detail": "psicologo_id inválido"}, status=400)
 
-    qs = (DiarioEmocional.objects
-          .filter(paciente__psicologo_id=psicologo_id)
-          .order_by("-creado_en")[:50])
+    if request.user.is_staff or request.user.is_superuser:
+        qs = (DiarioEmocional.objects
+              .filter(paciente__psicologo_id=psicologo_id)
+              .order_by("-pk")[:100])
+    else:
+        qs = (DiarioEmocional.objects
+              .filter(paciente__psicologo_id=psicologo_id)
+              .filter(
+                  paciente__permisos_diario__psicologo_id=psicologo_id,
+                  paciente__permisos_diario__permitido=True
+              )
+              .order_by("-pk")[:100])
+
     data = DiarioEmocionalSerializer(qs, many=True).data
     return Response({"results": data})
 
@@ -416,6 +467,12 @@ def sesiones_psicologo(request):
 # =====================  DIARIO EMOCIONAL (CRUD)  ======================
 # ======================================================================
 
+class SmallPage(pagination.PageNumberPagination):
+    page_size = 20
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
 class DiarioEmocionalViewSet(viewsets.ModelViewSet):
     """
     Endpoints:
@@ -426,41 +483,58 @@ class DiarioEmocionalViewSet(viewsets.ModelViewSet):
     Reglas:
       - Un paciente ve/crea/edita SOLO sus entradas.
       - Staff puede filtrar por ?paciente_id o ver todas.
-      - Soporta búsqueda por 'search' en título y contenido.
+      - Soporta búsqueda por 'search' (título/descripcion reales del modelo).
     """
     serializer_class = DiarioEmocionalSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
-    search_fields = ["titulo", "contenido"]
-    ordering = ["-id"]
+    search_fields = ["titulo_dia", "descripcion"]   # ← campos REALES del modelo
+    ordering = ["-pk"]                               # ← usa pk, no "id"
+    pagination_class = SmallPage
 
     def get_queryset(self):
-        qs = DiarioEmocional.objects.all().order_by("-id")
+        qs = DiarioEmocional.objects.all().order_by("-pk")
 
-        # staff/superuser puede ver todo o filtrar por paciente_id
         if self.request.user.is_staff or self.request.user.is_superuser:
             pid = self.request.query_params.get("paciente_id")
             if pid:
                 qs = qs.filter(paciente_id=pid)
             return qs
 
-        # paciente normal -> filtrar por su propio paciente
         try:
             p = _get_paciente_from_request(self.request)
             return qs.filter(paciente=p)
         except Exception:
-            # si no podemos mapear y no es staff, no devolvemos nada
             return qs.none()
 
     def perform_create(self, serializer):
-        # staff puede enviar paciente en body; paciente normal se mapea por helper
+        # staff puede enviar paciente en body; usuario normal también,
+        # pero aquí reforzamos para no fallar aunque el helper no encuentre el mapping.
         if self.request.user.is_staff or self.request.user.is_superuser:
-            return serializer.save()
-        p = _get_paciente_from_request(self.request)
+            serializer.save()
+            return
+
+        try:
+            p = _get_paciente_from_request(self.request)
+        except PermissionDenied:
+            p = None
+
+        if p is None:
+            pid = (self.request.data.get("paciente")
+                   or self.request.data.get("paciente_id")
+                   or self.request.query_params.get("paciente_id"))
+            if pid:
+                p = Paciente.objects.filter(pk=pid).first()
+
+        if not p:
+            raise PermissionDenied(
+                "Paciente no identificado. Envía ?paciente_id= o body.paciente, "
+                "o vincula tu usuario a un Paciente."
+            )
+
         serializer.save(paciente=p)
 
     def perform_update(self, serializer):
-        # evitar que un paciente edite el diario de otro
         obj = self.get_object()
         if not (self.request.user.is_staff or self.request.user.is_superuser):
             p = _get_paciente_from_request(self.request)

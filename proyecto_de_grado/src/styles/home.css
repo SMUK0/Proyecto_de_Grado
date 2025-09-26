@@ -297,3 +297,74 @@ main, section, header, footer{ margin-left: 0; margin-right: 0; }
 .badge--ok{
   background:#103a2a; color:#a7f3d0; border:1px solid #10b98133;
 }
+/* ===== Historial de grabaciones (layout 3 columnas) ===== */
+.rec-toolbar{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  margin-bottom:10px;
+}
+.rec-search{ flex:1; }
+.rec-audio-btn{ min-width:90px; }
+
+/* 3 columnas: 320px (lista) + dos paneles iguales */
+.rec-grid{
+  display:grid;
+  grid-template-columns: 320px 1fr 1fr;
+  gap:16px;
+  align-items:stretch;
+  min-height: calc(100vh - 240px);
+}
+
+/* Lista izquierda */
+.rec-list{
+  padding:12px;
+  overflow:auto;
+  height: calc(100vh - 260px); /* que no crezca infinita */
+}
+.rec-item{ cursor:pointer; user-select:none; margin-bottom:8px; }
+.rec-item.active{
+  border-color: rgba(109,182,255,.45);
+  background: rgba(109,182,255,.08);
+}
+.rec-item-title{ font-weight:700; }
+.rec-item-meta{ font-size:.85rem; opacity:.7; }
+
+/* Paneles (transcripción y resumen) */
+.rec-panel{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  padding:12px;
+  min-height: calc(100vh - 260px);
+}
+.rec-panel-title{
+  font-weight:800;
+  margin:2px 4px 0;
+}
+.rec-box{
+  flex:1;
+  border:1px solid rgba(255,255,255,.12);
+  border-radius:12px;
+  background:#0f1b2e;
+  padding:12px;
+  overflow:auto;
+}
+.rec-pre{
+  margin:0;
+  white-space:pre-wrap;
+  word-break:break-word;
+  line-height:1.5;
+}
+
+/* Responsive: debajo de 980px apilar (lista arriba, luego panels) */
+@media (max-width: 980px){
+  .rec-grid{
+    grid-template-columns: 1fr;
+  }
+  .rec-list,
+  .rec-panel{
+    height:auto;
+    min-height: 360px;
+  }
+}

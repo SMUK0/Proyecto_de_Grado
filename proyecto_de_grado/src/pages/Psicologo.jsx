@@ -1,3 +1,4 @@
+// src/pages/Psicologo.jsx
 import { useEffect, useMemo, useState } from "react";
 import {
   getAgendaSemana, getCitasSugeridas, crearCita,
@@ -5,8 +6,9 @@ import {
 } from "../services/psicologos";
 import "../styles/home.css";
 
-// Cambia esto por el ID real del psicólogo logueado
-const PSICOLOGO_ID = 1;
+// ID dinámico del psicólogo desde el login
+const PSICOLOGO_ID =
+  Number(localStorage.getItem("psicologo_id") || 0) || 1; // fallback 1 por si aún no guardaste
 
 const weekNames = ["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"];
 
@@ -83,7 +85,7 @@ export default function Psicologo() {
           <div style={{display:"flex", gap:8}}>
             <button className="btn btn--ghost" onClick={onAgregarCitaRapida}>Agregar una cita</button>
             <button className="btn btn--ghost" onClick={onVerSugeridas}>Ver citas sugeridas</button>
-            <a className="btn btn--ghost" href="http://127.0.0.1:8000/admin/api/cita/" target="_blank">Editar citas</a>
+            <a className="btn btn--ghost" href="http://127.0.0.1:8000/admin/api/cita/" target="_blank" rel="noreferrer">Editar citas</a>
           </div>
         </div>
 
@@ -139,10 +141,13 @@ export default function Psicologo() {
 /* ====== Subcomponentes ====== */
 
 function NuevoPaciente(){
+  const psicoId = Number(localStorage.getItem("psicologo_id") || 0) || PSICOLOGO_ID;
+
   const [form, setForm] = useState({
     nombre:"", apellido:"", numero_celular:"", direccion:"",
-    fecha_nacimiento:"", trastorno_salud_mental:"", prioridad_clinica:"Medio",
-    psicologo: PSICOLOGO_ID,
+    fecha_nacimiento:"", trastorno_salud_mental:"",
+    prioridad_clinica:"Medio",
+    psicologo: psicoId, // aseguramos que viaja
   });
   const [ok, setOk] = useState("");
   const [err, setErr] = useState("");
@@ -152,13 +157,25 @@ function NuevoPaciente(){
   const onSubmit = async (e) => {
     e.preventDefault();
     setOk(""); setErr("");
+
+    if (!form.psicologo) {
+      setErr("No se pudo detectar el psicólogo de la sesión.");
+      return;
+    }
+
     try {
       await crearPaciente(form);
       setOk("Paciente creado correctamente.");
-      setForm({...form, nombre:"", apellido:"", numero_celular:"", direccion:"",
-        fecha_nacimiento:"", trastorno_salud_mental:""});
-    } catch {
-      setErr("No se pudo crear el paciente.");
+      setForm({
+        ...form,
+        nombre:"", apellido:"", numero_celular:"", direccion:"",
+        fecha_nacimiento:"", trastorno_salud_mental:"",
+        // mantenemos prioridad y psicologo
+        prioridad_clinica: form.prioridad_clinica,
+        psicologo: form.psicologo,
+      });
+    } catch (e) {
+      setErr(e.message || "No se pudo crear el paciente.");
     }
   };
 
@@ -177,6 +194,8 @@ function NuevoPaciente(){
         <select className="input" name="prioridad_clinica" value={form.prioridad_clinica} onChange={onChange}>
           <option>Alto</option><option>Medio</option><option>Bajo</option>
         </select>
+        {/* Si quieres mostrar/editar el psicólogo manualmente, descomenta: */}
+        {/* <input className="input" placeholder="ID psicólogo" name="psicologo" value={form.psicologo} onChange={onChange}/> */}
         <button className="btn" type="submit">Agregar paciente</button>
       </form>
     </div>
@@ -194,7 +213,7 @@ function PanelDiarios({diarios=[]}){
               <div>
                 <div style={{fontWeight:700}}>{d.titulo || "(sin título)"}</div>
                 <div className="muted" style={{fontSize:13}}>
-                  {d.paciente_nombre} • {new Date(d.creado_en).toLocaleString()}
+                  {d.paciente_nombre} • {new Date(d.creado || d.creado_en || d.fecha).toLocaleString()}
                 </div>
               </div>
             </li>
@@ -227,4 +246,3 @@ function PanelSesiones({sesiones=[]}){
     </div>
   );
 }
-

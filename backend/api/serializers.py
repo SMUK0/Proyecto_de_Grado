@@ -113,7 +113,6 @@ class PacienteCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Paciente
         fields = [
-            # "id_paciente",  # si tu PK se llama así y lo quieres ver (read_only)
             "nombre",
             "apellido",
             "numero_celular",
@@ -160,7 +159,7 @@ class CitaLiteSerializer(serializers.ModelSerializer):
 
 
 # ────────────────────────────────────────────────────────────────
-# Diario emocional (tolerante a 'contenido' o 'descripcion', y a distintos campos de fecha)
+# Diario emocional (tolerante a 'contenido' o 'descripcion', y a distintos campos de fecha/título)
 # ────────────────────────────────────────────────────────────────
 if DiarioEmocional is not None:
 
@@ -168,6 +167,13 @@ if DiarioEmocional is not None:
     _CONTENT_FIELD = (
         "contenido" if _model_has_field(DiarioEmocional, "contenido")
         else "descripcion" if _model_has_field(DiarioEmocional, "descripcion")
+        else None
+    )
+
+    # Detecta nombre real del campo de título
+    _TITLE_FIELD = (
+        "titulo" if _model_has_field(DiarioEmocional, "titulo")
+        else "titulo_dia" if _model_has_field(DiarioEmocional, "titulo_dia")
         else None
     )
 
@@ -181,7 +187,7 @@ if DiarioEmocional is not None:
     class DiarioEmocionalSerializer(serializers.ModelSerializer):
         """
         Expone siempre 'titulo' y 'contenido' en la API del front.
-        Si tu modelo usa 'descripcion', se mapea automáticamente.
+        Si tu modelo usa 'descripcion' o 'titulo_dia', se mapea automáticamente.
         """
         id = serializers.SerializerMethodField(read_only=True)
         paciente_nombre = serializers.SerializerMethodField(read_only=True)
@@ -197,7 +203,7 @@ if DiarioEmocional is not None:
 
         class Meta:
             model = DiarioEmocional
-            # Ojo: incluimos 'contenido' y 'descripcion' como campos del serializer,
+            # Incluimos 'contenido' y 'descripcion' como campos del serializer,
             # aunque el modelo solo tenga uno; creamos el mapping en create/update.
             fields = [
                 "id",
@@ -208,10 +214,13 @@ if DiarioEmocional is not None:
                 "descripcion",
                 "creado",
             ]
+            # El paciente lo asigna la vista para usuarios no staff
+            read_only_fields = ("paciente",)
 
         # ── helpers
         def get_id(self, obj):
-            return getattr(obj, "id", None) or getattr(obj, "pk", None)
+            # contempla PK llamada id_diario
+            return getattr(obj, "id", None) or getattr(obj, "id_diario", None) or getattr(obj, "pk", None)
 
         def get_paciente_nombre(self, obj):
             p = getattr(obj, "paciente", None)
@@ -231,29 +240,58 @@ if DiarioEmocional is not None:
             # Tomar el valor preferente del contenido
             content_value = data.pop("contenido", None)
             descripcion_value = data.pop("descripcion", None)
-
             if _CONTENT_FIELD:
                 data[_CONTENT_FIELD] = (
                     content_value if content_value is not None else descripcion_value
                 )
-            # Si no hay _CONTENT_FIELD, seguimos sin escribirlo.
+
+            # Mapear título si corresponde
+            titulo_value = data.pop("titulo", None)
+            if _TITLE_FIELD and titulo_value is not None:
+                data[_TITLE_FIELD] = titulo_value
 
             return super().create(data)
 
         def update(self, instance, validated_data):
             data = dict(validated_data)
 
+            # contenido/descripcion
             content_value = data.pop("contenido", None)
             descripcion_value = data.pop("descripcion", None)
-
             if _CONTENT_FIELD:
                 # si el front manda 'contenido', gana; si no, usamos 'descripcion'
                 value = content_value if content_value is not None else descripcion_value
                 if value is not None:
                     setattr(instance, _CONTENT_FIELD, value)
 
+            # titulo
+            titulo_value = data.pop("titulo", None)
+            if _TITLE_FIELD and titulo_value is not None:
+                setattr(instance, _TITLE_FIELD, titulo_value)
+
             # 'titulo' y otros pasan por defecto
             return super().update(instance, data)
+
+        # ← NUEVO: normaliza los nombres al LEER
+        def to_representation(self, instance):
+            data = super().to_representation(instance)
+
+            # Normaliza 'titulo' desde el campo real del modelo
+            if _TITLE_FIELD and not data.get("titulo"):
+                data["titulo"] = getattr(instance, _TITLE_FIELD, "") or ""
+
+            # Normaliza 'contenido' desde el campo real del modelo
+            if _CONTENT_FIELD and not data.get("contenido"):
+                data["contenido"] = getattr(instance, _CONTENT_FIELD, "") or ""
+
+            # Normaliza 'creado'
+            if not data.get("creado"):
+                if hasattr(instance, "fecha"):
+                    data["creado"] = instance.fecha
+                elif _CREATED_FIELD:
+                    data["creado"] = getattr(instance, _CREATED_FIELD, None)
+
+            return data
 
 
 # ────────────────────────────────────────────────────────────────
@@ -271,8 +309,8 @@ if Sesion is not None:
             fields = [
                 "id",
                 "cita",
-                "resumen",          # ajusta si tu campo se llama distinto
-                "transcripcion",    # ajusta si tu campo se llama distinto
+                "resumen",
+                "transcripcion",
                 "fecha",
                 "paciente_nombre",
                 "psicologo_nombre",
