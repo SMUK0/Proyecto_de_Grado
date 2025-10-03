@@ -1,201 +1,172 @@
-import { useEffect, useMemo, useState } from "react";
-import { getCitasSugeridas, crearCita } from "../services/psicologos";
+// src/pages/SugerenciasCitas.jsx
+import { useMemo, useState } from "react";
 import "../styles/home.css";
 
-// ⚠️ Si ya mapeaste el psicólogo logueado, cambia esto por el real
-const PSICOLOGO_ID = 1;
-
-const WEEK_DAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
-
-function startOfWeekMonday(d) {
-  const x = new Date(d);
-  const day = (x.getDay() + 6) % 7; // 0=lunes … 6=domingo
-  x.setDate(x.getDate() - day);
-  x.setHours(0, 0, 0, 0);
-  return x;
+// Genera rangos de 1h: 08:00–09:00 ... 20:00–21:00
+function buildHourRanges(start = 8, end = 21) {
+  const out = [];
+  for (let h = start; h < end; h++) {
+    const h1 = String(h).padStart(2, "0");
+    const h2 = String(h + 1).padStart(2, "0");
+    out.push({ start: `${h1}:00`, end: `${h2}:00` });
+  }
+  return out;
 }
 
-function sameDay(a, b) {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
+const WEEK = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"]; // agrega "Domingo" si lo necesitas
 
 export default function SugerenciasCitas() {
-  const [loading, setLoading] = useState(true);
-  const [slots, setSlots] = useState([]); // ISO strings
-  const [selected, setSelected] = useState(new Set()); // ISO seleccionados
-  const [msg, setMsg] = useState("");
-  const [saving, setSaving] = useState(false);
+  // set de claves seleccionadas "dayIdx-08:00"
+  const [suggestedSlots, setSuggestedSlots] = useState(new Set());
 
-  // Semana base: si hay sugerencias, usamos la del primer slot; si no, la semana actual
-  const weekBase = useMemo(() => {
-    const pick = slots[0] ? new Date(slots[0]) : new Date();
-    return startOfWeekMonday(pick);
-  }, [slots]);
+  const ranges = useMemo(() => buildHourRanges(8, 21), []);
 
-  // Sugerencias agrupadas por día (lun-sab)
-  const grouped = useMemo(() => {
-    const g = Array.from({ length: 6 }, () => []);
-    slots.forEach((iso) => {
-      const d = new Date(iso);
-      const wd = (d.getDay() + 6) % 7; // 0=lunes … 6=domingo
-      if (wd <= 5) g[wd].push({ iso, date: d });
-    });
-    // ordenar por hora
-    g.forEach((arr) => arr.sort((a, b) => a.date - b.date));
-    return g;
-  }, [slots]);
+  const keyFor = (dayIdx, start) => `${dayIdx}-${start}`;
 
-  // Cargar sugerencias al entrar
-  useEffect(() => {
-    (async () => {
-      setLoading(true);
-      try {
-        const r = await getCitasSugeridas(PSICOLOGO_ID);
-        setSlots(r.sugerencias || []);
-        setMsg("");
-      } catch (e) {
-        setMsg("No se pudieron generar sugerencias.");
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
+  const toggleCell = (dayIdx, start) => {
+    const k = keyFor(dayIdx, start);
+    const next = new Set(suggestedSlots);
+    if (next.has(k)) next.delete(k);
+    else next.add(k);
+    setSuggestedSlots(next);
+  };
 
-  async function onGenerar() {
-    setLoading(true);
-    try {
-      const r = await getCitasSugeridas(PSICOLOGO_ID);
-      setSlots(r.sugerencias || []);
-      setSelected(new Set());
-      setMsg("Sugerencias actualizadas.");
-    } catch {
-      setMsg("No se pudieron generar sugerencias.");
-    } finally {
-      setLoading(false);
-    }
-  }
+  const generarSugerencias = () => {
+    // demo: algunas celdas marcadas
+    const demo = [
+      keyFor(0, "09:00"),
+      keyFor(1, "11:00"),
+      keyFor(2, "15:00"),
+      keyFor(3, "10:00"),
+      keyFor(4, "13:00"),
+      keyFor(5, "12:00"),
+    ];
+    setSuggestedSlots(new Set(demo));
+  };
 
-  function toggle(iso) {
-    const nxt = new Set(selected);
-    if (nxt.has(iso)) nxt.delete(iso);
-    else nxt.add(iso);
-    setSelected(nxt);
-  }
+  const aprobarSeleccionadas = () => {
+    alert(`Aprobadas ${suggestedSlots.size} sugerencias.`);
+  };
 
-  async function onAprobar() {
-    if (selected.size === 0) {
-      alert("Selecciona uno o más horarios para aprobar.");
-      return;
-    }
-    const pacienteStr = prompt("ID del paciente para crear las citas seleccionadas:");
-    const paciente = parseInt(pacienteStr || "", 10);
-    if (!paciente) return;
-
-    setSaving(true);
-    try {
-      const toCreate = Array.from(selected).sort(); // ordenados por fecha
-      for (const iso of toCreate) {
-        await crearCita({
-          fecha_hora: iso,
-          paciente,
-          psicologo: PSICOLOGO_ID,
-          estado: "pendiente",
-        });
-      }
-      alert("Citas creadas correctamente.");
-      // refrescamos sugerencias por si cambian
-      await onGenerar();
-    } catch (e) {
-      alert("No se pudieron crear algunas citas.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  // Render
   return (
     <div className="site-container">
-      <h1 style={{ marginBottom: 6 }}>Psicólogo</h1>
+      <h1>Psicólogo</h1>
 
       <div className="card card--glass" style={{ padding: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <h2 style={{ margin: 0 }}>Mi citas</h2>
+          <h2 style={{ margin: 0 }}>Mis citas</h2>
           <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn btn--ghost" onClick={onGenerar} disabled={loading}>
-              {loading ? "Generando…" : "Generar citas sugeridas"}
+            <button className="btn btn--ghost" onClick={generarSugerencias}>
+              Generar citas sugeridas
             </button>
-            <button className="btn btn--ghost" onClick={onAprobar} disabled={saving || selected.size === 0}>
-              {saving ? "Aprobando…" : "Aprobar citas sugeridas"}
+            <button className="btn btn--ghost" onClick={aprobarSeleccionadas}>
+              Aprobar citas sugeridas
             </button>
-            <a
-              className="btn btn--ghost"
-              href="http://127.0.0.1:8000/admin/api/cita/"
-              target="_blank"
-              rel="noreferrer"
-            >
+            <a className="btn btn--ghost" href="http://127.0.0.1:8000/admin/api/cita/" target="_blank" rel="noreferrer">
               Editar citas
             </a>
           </div>
         </div>
 
-        {msg && <p className="muted" style={{ marginTop: 6 }}>{msg}</p>}
-
-        {/* Encabezados */}
-        <div className="sug-grid-head">
-          <div className="sug-day-head">Día</div>
-          {WEEK_DAYS.map((d) => (
-            <div key={d} className="sug-day-head">{d}</div>
+        {/* Cabecera */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: `160px repeat(${WEEK.length}, 1fr)`,
+            gap: 12,
+            marginTop: 12,
+          }}
+        >
+          <HeaderCell>Horario</HeaderCell>
+          {WEEK.map((d) => (
+            <HeaderCell key={d}>{d}</HeaderCell>
           ))}
-        </div>
 
-        {/* Grilla de tarjetas por día */}
-        <div className="sug-grid-body">
-          {/* Columna “Día” con etiquetas de fechas (lun-sab) */}
-          <div className="sug-day-col">
-            {Array.from({ length: 6 }).map((_, i) => {
-              const dt = new Date(weekBase);
-              dt.setDate(weekBase.getDate() + i);
-              const label = dt.toLocaleDateString([], { day: "2-digit", month: "2-digit" });
-              return (
-                <div key={i} className="sug-day-label">{label}</div>
-              );
-            })}
-          </div>
-
-          {/* Columnas lunes-sábado */}
-          {grouped.map((items, ci) => (
-            <div key={ci} className="sug-col">
-              {items.length === 0 ? (
-                <div className="sug-empty">—</div>
-              ) : (
-                items.map(({ iso, date }) => {
-                  const h = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-                  const isSel = selected.has(iso);
-                  return (
-                    <button
-                      key={iso}
-                      className={`sug-slot ${isSel ? "sug-slot--sel" : ""}`}
-                      onClick={() => toggle(iso)}
-                      title={new Date(iso).toLocaleString()}
-                    >
-                      {h}
-                    </button>
-                  );
-                })
-              )}
-              {/* Relleno visual para parecer “rejilla” alta del mockup */}
-              {items.length < 10 &&
-                Array.from({ length: Math.max(0, 10 - items.length) }).map((_, k) => (
-                  <div key={`fill-${k}`} className="sug-fill" />
-                ))}
-            </div>
+          {/* Filas con rango “08:00 a 09:00”, etc. */}
+          {ranges.map(({ start, end }) => (
+            <Row
+              key={start}
+              label={`${start} a ${end}`}
+              start={start}
+              days={WEEK}
+              selected={suggestedSlots}
+              onToggle={toggleCell}
+            />
           ))}
         </div>
       </div>
     </div>
+  );
+}
+
+/* ===========================================
+   Subcomponentes
+   =========================================== */
+
+function HeaderCell({ children }) {
+  return (
+    <div
+      className="card"
+      style={{
+        padding: "10px 12px",
+        fontWeight: 800,
+        textAlign: "left",
+        background: "linear-gradient(180deg, #0f1b30, #0c1528)",
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Row({ label, start, days, selected, onToggle }) {
+  return (
+    <>
+      {/* Columna de horario con el rango */}
+      <div
+        className="card"
+        style={{
+          padding: "10px 12px",
+          fontWeight: 700,
+          background: "linear-gradient(180deg, #0f1b30, #0c1528)",
+        }}
+      >
+        {label}
+      </div>
+
+      {/* Celdas por día */}
+      {days.map((_, dayIdx) => {
+        const k = `${dayIdx}-${start}`;
+        const isSel = selected.has(k);
+        return (
+          <button
+            key={k}
+            className="card"
+            onClick={() => onToggle(dayIdx, start)}
+            style={{
+              padding: 10,
+              textAlign: "left",
+              border: "1px solid rgba(255,255,255,.10)",
+              background: isSel
+                ? "linear-gradient(180deg, rgba(134,224,214,.12), rgba(255,255,255,.04))"
+                : "linear-gradient(180deg, #0e1930, #0c1528)",
+              outline: "none",
+              cursor: "pointer",
+            }}
+            title={isSel ? "Sugerencia seleccionada" : "Seleccionar sugerencia"}
+          >
+            {isSel ? (
+              <span className="badge" style={{ fontSize: ".8rem" }}>
+                sugerido
+              </span>
+            ) : (
+              <span className="muted" style={{ fontSize: ".8rem" }}>
+                —
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </>
   );
 }
