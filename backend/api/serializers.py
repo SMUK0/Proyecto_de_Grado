@@ -192,11 +192,17 @@ if DiarioEmocional is not None:
         id = serializers.SerializerMethodField(read_only=True)
         paciente_nombre = serializers.SerializerMethodField(read_only=True)
 
-        # Alias de lectura/escritura para tolerar ambos nombres
-        titulo = serializers.CharField(required=False, allow_blank=True)
-        contenido = serializers.CharField(required=False, allow_blank=True)
+        # Alias de lectura/escritura (tolerantes con null y con default seguro)
+        titulo = serializers.CharField(
+            required=False, allow_blank=True, allow_null=True, default=""
+        )
+        contenido = serializers.CharField(
+            required=False, allow_blank=True, allow_null=True, default=""
+        )
         # si tu modelo tiene 'descripcion', también lo exponemos (opcional)
-        descripcion = serializers.CharField(required=False, allow_blank=True)
+        descripcion = serializers.CharField(
+            required=False, allow_blank=True, allow_null=True, default=""
+        )
 
         # campo de fecha normalizado de solo lectura
         creado = serializers.SerializerMethodField(read_only=True)
@@ -233,21 +239,24 @@ if DiarioEmocional is not None:
                 return getattr(obj, _CREATED_FIELD, None)
             return None
 
-        # ── escritura con mapeo flexible
+        # ── escritura con mapeo flexible + defaults seguros
         def create(self, validated_data):
             data = dict(validated_data)
 
-            # Tomar el valor preferente del contenido
+            # contenido/descripcion
             content_value = data.pop("contenido", None)
             descripcion_value = data.pop("descripcion", None)
+            value = content_value if content_value not in (None, "") else descripcion_value
+            if value in (None, ""):
+                value = ""  # default seguro
             if _CONTENT_FIELD:
-                data[_CONTENT_FIELD] = (
-                    content_value if content_value is not None else descripcion_value
-                )
+                data[_CONTENT_FIELD] = value
 
-            # Mapear título si corresponde
+            # título
             titulo_value = data.pop("titulo", None)
-            if _TITLE_FIELD and titulo_value is not None:
+            if titulo_value in (None, ""):
+                titulo_value = ""
+            if _TITLE_FIELD:
                 data[_TITLE_FIELD] = titulo_value
 
             return super().create(data)
@@ -259,20 +268,18 @@ if DiarioEmocional is not None:
             content_value = data.pop("contenido", None)
             descripcion_value = data.pop("descripcion", None)
             if _CONTENT_FIELD:
-                # si el front manda 'contenido', gana; si no, usamos 'descripcion'
-                value = content_value if content_value is not None else descripcion_value
+                value = content_value if content_value not in (None, "") else descripcion_value
                 if value is not None:
                     setattr(instance, _CONTENT_FIELD, value)
 
-            # titulo
+            # título
             titulo_value = data.pop("titulo", None)
             if _TITLE_FIELD and titulo_value is not None:
                 setattr(instance, _TITLE_FIELD, titulo_value)
 
-            # 'titulo' y otros pasan por defecto
             return super().update(instance, data)
 
-        # ← NUEVO: normaliza los nombres al LEER
+        # ← Normaliza los nombres al LEER (para que el front siempre reciba lo mismo)
         def to_representation(self, instance):
             data = super().to_representation(instance)
 
@@ -338,3 +345,4 @@ if Sesion is not None:
                 return getattr(obj.cita, "fecha_hora", None)
             except Exception:
                 return None
+

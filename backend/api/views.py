@@ -378,7 +378,6 @@ def crear_paciente(request):
     if not data.get("psicologo"):
         ps = None
         try:
-            # Intento directo por email en el modelo Psicologo
             try:
                 ps = Psicologo.objects.filter(correo_electronico=request.user.email).first()
             except Exception:
@@ -391,13 +390,10 @@ def crear_paciente(request):
         except Exception:
             ps = None
 
-        # Si falla, intentamos por Usuario auxiliar (si existiera vínculo)
         if not ps:
             try:
                 u = Usuario.objects.filter(correo_electronico=request.user.email).first()
                 if u:
-                    # Si tu modelo Psicologo tiene FK a Usuario, ajusta aquí.
-                    # Este bloque es tolerante: no rompe si no existe.
                     ps = getattr(u, "psicologo", None)
             except Exception:
                 ps = None
@@ -483,14 +479,31 @@ class DiarioEmocionalViewSet(viewsets.ModelViewSet):
     Reglas:
       - Un paciente ve/crea/edita SOLO sus entradas.
       - Staff puede filtrar por ?paciente_id o ver todas.
-      - Soporta búsqueda por 'search' (título/descripcion reales del modelo).
+      - Soporta búsqueda por diferentes posibles nombres de campos.
     """
     serializer_class = DiarioEmocionalSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
-    search_fields = ["titulo_dia", "descripcion"]   # ← campos REALES del modelo
-    ordering = ["-pk"]                               # ← usa pk, no "id"
+    # tolera modelos con 'titulo/contenido' o 'titulo_dia/descripcion'
+    search_fields = ["titulo", "contenido", "titulo_dia", "descripcion"]
+    ordering = ["-pk"]
     pagination_class = SmallPage
+
+    # ------- resolver paciente para create (staff y no staff) -------
+    def _resolve_paciente(self):
+        pid = self.request.query_params.get("paciente_id") \
+              or self.request.data.get("paciente") \
+              or self.request.data.get("paciente_id")
+        if pid:
+            try:
+                return Paciente.objects.get(pk=int(pid))
+            except Exception:
+                raise PermissionDenied("Paciente no encontrado.")
+        # si no vino en query/body, probar mapeo por usuario
+        try:
+            return _get_paciente_from_request(self.request)
+        except Exception:
+            return None
 
     def get_queryset(self):
         qs = DiarioEmocional.objects.all().order_by("-pk")
@@ -508,31 +521,22 @@ class DiarioEmocionalViewSet(viewsets.ModelViewSet):
             return qs.none()
 
     def perform_create(self, serializer):
-        # staff puede enviar paciente en body; usuario normal también,
-        # pero aquí reforzamos para no fallar aunque el helper no encuentre el mapping.
-        if self.request.user.is_staff or self.request.user.is_superuser:
-            serializer.save()
-            return
-
-        try:
-            p = _get_paciente_from_request(self.request)
-        except PermissionDenied:
-            p = None
-
-        if p is None:
-            pid = (self.request.data.get("paciente")
-                   or self.request.data.get("paciente_id")
-                   or self.request.query_params.get("paciente_id"))
-            if pid:
-                p = Paciente.objects.filter(pk=pid).first()
-
+        """
+        Siempre setea 'paciente'. Si el modelo tiene FK 'psicologo', también la completa
+        con el psicólogo asignado del paciente.
+        """
+        p = self._resolve_paciente()
         if not p:
             raise PermissionDenied(
                 "Paciente no identificado. Envía ?paciente_id= o body.paciente, "
                 "o vincula tu usuario a un Paciente."
             )
 
-        serializer.save(paciente=p)
+        extra = {"paciente": p}
+        if hasattr(DiarioEmocional, "psicologo") and getattr(p, "psicologo_id", None):
+            extra["psicologo"] = p.psicologo
+
+        serializer.save(**extra)
 
     def perform_update(self, serializer):
         obj = self.get_object()
