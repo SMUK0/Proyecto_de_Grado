@@ -368,3 +368,162 @@ main, section, header, footer{ margin-left: 0; margin-right: 0; }
     min-height: 360px;
   }
 }
+
+/* ================== TRANSCRIPCIONES (mockup) ================== */
+.trsx-header{
+  display:flex; align-items:center; justify-content:space-between; gap:14px;
+  margin-bottom:12px;
+}
+.trsx-title{ margin:0; }
+.trsx-actions{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+
+.rec-indicator{
+  display:flex; align-items:center; gap:8px;
+  padding:8px 12px; border-radius:10px;
+  background: linear-gradient(180deg, #0e1a30, #0c1528);
+  border:1px solid rgba(255,255,255,.10);
+  min-width:130px;
+  opacity:.75;
+}
+.rec-indicator.on{ opacity:1; box-shadow:0 0 0 2px rgba(239,68,68,.15) inset; }
+.rec-dot{
+  width:10px; height:10px; border-radius:999px; background:#ef4444;
+  animation:pulse 1.2s infinite ease-in-out;
+}
+@keyframes pulse{
+  0%,100%{ transform:scale(.9); opacity:.85 }
+  50%{ transform:scale(1.15); opacity:1 }
+}
+.rec-waves{ letter-spacing:1px; opacity:.85; font-family: monospace; }
+.rec-time{ font-weight:700; }
+.rec-mic{ filter:grayscale(.3); opacity:.9 }
+.rec-mic.hot{ filter:none }
+
+/* Lienzo grande */
+.trsx-canvas{
+  padding:18px; border-radius:16px; height: calc(100vh - 170px);
+}
+.trsx-textarea{
+  width:100%; height:100%; resize:none;
+  background:#12233f; color:var(--text);
+  border:1px solid rgba(255,255,255,.12);
+  outline:none; border-radius:12px; padding:16px;
+  font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+}
+.trsx-textarea:focus{
+  border-color:#6db6ff;
+  box-shadow:0 0 0 3px rgba(109,182,255,.25);
+}
+/* ===== Toast simple para notificaciones ===== */
+.toast{
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,.12);
+  background: rgba(15, 27, 48, .9);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  z-index: 1000;
+  animation: toast-pop .18s ease-out;
+  font-weight: 700;
+}
+.toast--ok{
+  border-color: #10b98155;
+  background: rgba(16, 63, 46, .9);
+  color: #d1fae5;
+}
+.toast--error{
+  border-color: #ef444455;
+  background: rgba(127, 29, 29, .92);
+  color: #fee2e2;
+}
+
+@keyframes toast-pop {
+  from { transform: translateY(10px); opacity: 0; }
+  to   { transform: translateY(0);    opacity: 1; }
+}
+/* ================== Sugerencias de Citas (mockup weekly) ================== */
+.sug-grid-head{
+  display:grid;
+  grid-template-columns: 120px repeat(6, 1fr);
+  gap:12px;
+  margin-top:12px;
+  margin-bottom:8px;
+}
+.sug-day-head{
+  padding:8px 10px;
+  border-radius:10px;
+  background: linear-gradient(180deg, #0e1930, #0c1528);
+  border:1px solid rgba(255,255,255,.08);
+  font-weight:800;
+  text-align:left;
+}
+
+.sug-grid-body{
+  display:grid;
+  grid-template-columns: 120px repeat(6, 1fr);
+  gap:12px;
+}
+
+.sug-day-col{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+.sug-day-label{
+  height:40px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:10px;
+  background: linear-gradient(180deg, #0e1930, #0c1528);
+  border:1px solid rgba(255,255,255,.08);
+  font-weight:700;
+  opacity:.9;
+}
+
+.sug-col{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  min-height: 480px; /* alto para emular rejilla grande del mockup */
+}
+
+.sug-slot{
+  width:100%;
+  height:40px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:10px;
+  border:1px solid rgba(255,255,255,.10);
+  background: color-mix(in oklab, var(--panel) 92%, transparent);
+  color: var(--text);
+  font-weight:700;
+  box-shadow: 0 6px 14px rgba(0,0,0,.25);
+  cursor:pointer;
+}
+.sug-slot:hover{ filter:brightness(1.06); }
+.sug-slot--sel{
+  border-color: rgba(109,182,255,.55);
+  box-shadow: 0 0 0 3px rgba(109,182,255,.18);
+  background: rgba(109,182,255,.14);
+}
+
+.sug-empty{
+  height:40px;
+  border-radius:10px;
+  border:1px dashed rgba(255,255,255,.12);
+  opacity:.6;
+  display:flex;align-items:center;justify-content:center;
+}
+
+.sug-fill{
+  height:40px;
+  border-radius:10px;
+  border:1px solid rgba(255,255,255,.06);
+  background: linear-gradient(180deg, #0f1b30, #0c1528);
+  opacity:.45;
+}

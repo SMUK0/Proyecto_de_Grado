@@ -522,34 +522,10 @@ class DiarioEmocionalViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         """
-<<<<<<< Updated upstream
         Siempre setea 'paciente'. Si el modelo tiene FK 'psicologo', también la completa
         con el psicólogo asignado del paciente.
         """
         p = self._resolve_paciente()
-=======
-        - Staff/superuser: puede mandar paciente y/o psicologo en el body.
-        - Paciente normal: se mapea por helper y, si el modelo tiene FK 'psicologo',
-          se setea automáticamente con el psicólogo asignado al paciente.
-        """
-        if self.request.user.is_staff or self.request.user.is_superuser:
-            serializer.save()
-            return
-
-        # paciente autenticado o via ?paciente_id/body.paciente
-        try:
-            p = _get_paciente_from_request(self.request)
-        except PermissionDenied:
-            p = None
-
-        if p is None:
-            pid = (self.request.data.get("paciente")
-                   or self.request.data.get("paciente_id")
-                   or self.request.query_params.get("paciente_id"))
-            if pid:
-                p = Paciente.objects.filter(pk=pid).first()
-
->>>>>>> Stashed changes
         if not p:
             raise PermissionDenied(
                 "Paciente no identificado. Envía ?paciente_id= o body.paciente, "
@@ -557,10 +533,6 @@ class DiarioEmocionalViewSet(viewsets.ModelViewSet):
             )
 
         extra = {"paciente": p}
-<<<<<<< Updated upstream
-=======
-        # si el modelo real tiene FK psicologo y el paciente lo tiene asignado → setear
->>>>>>> Stashed changes
         if hasattr(DiarioEmocional, "psicologo") and getattr(p, "psicologo_id", None):
             extra["psicologo"] = p.psicologo
 
