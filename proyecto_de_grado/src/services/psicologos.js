@@ -1,36 +1,50 @@
 // src/services/psicologos.js
 import { apiFetch } from "./auth";
 
-/** Obtiene el id del psicólogo guardado tras el login (si existe) */
+/** Lee el id del psicólogo guardado después del login */
 export const getPsicologoIdFromStorage = () =>
-  Number(localStorage.getItem("psicologo_id") || 0);
+  Number(localStorage.getItem("psicologo_id") || 0) || null;
+
+/** Aplana errores típicos de DRF a un string legible */
+const stringifyDRFError = (text) => {
+  try {
+    const j = JSON.parse(text);
+    if (typeof j === "string") return j;
+    if (Array.isArray(j)) return j.join(" · ");
+    return Object.entries(j)
+      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`)
+      .join(" · ");
+  } catch {
+    return text || "Error inesperado";
+  }
+};
 
 /**
  * Agenda semanal del psicólogo
- * @param {number|string} psicologoId
- * @param {string} startISO - (opcional) fecha inicio ISO (YYYY-MM-DD)
+ * @param {number|string|null} psicologoId
+ * @param {string} startISO (YYYY-MM-DD) opcional
  */
 export const getAgendaSemana = async (psicologoId, startISO = "") => {
   const id = psicologoId || getPsicologoIdFromStorage();
-  const url = `/psicologos/agenda/?psicologo_id=${id}${
-    startISO ? `&start=${startISO}` : ""
+  const url = `/psicologos/agenda/?psicologo_id=${encodeURIComponent(id)}${
+    startISO ? `&start=${encodeURIComponent(startISO)}` : ""
   }`;
   const res = await apiFetch(url);
   if (!res.ok) throw new Error("No se pudo cargar la agenda");
   return res.json();
 };
 
-/** Citas sugeridas para el psicólogo */
+/** Citas sugeridas para el psicólogo (siguiente semana, ventanas de 1h) */
 export const getCitasSugeridas = async (psicologoId) => {
   const id = psicologoId || getPsicologoIdFromStorage();
-  const res = await apiFetch(`/citas/sugeridas/?psicologo_id=${id}`);
+  const res = await apiFetch(`/citas/sugeridas/?psicologo_id=${encodeURIComponent(id)}`);
   if (!res.ok) throw new Error("No se pudieron obtener sugerencias");
   return res.json();
 };
 
 /**
  * Crear una cita
- * payload (ejemplo):
+ * payload ejemplo:
  * { paciente: 1, psicologo: 2, fecha_hora: "2025-09-15T14:00:00", estado: "pendiente" }
  */
 export const crearCita = async (payload) => {
@@ -42,21 +56,15 @@ export const crearCita = async (payload) => {
 
   const text = await res.text();
   if (!res.ok) {
-    let msg = "No se pudo crear la cita.";
-    try {
-      const j = JSON.parse(text);
-      msg = Object.entries(j)
-        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`)
-        .join(" · ");
-    } catch {}
-    throw new Error(msg);
+    throw new Error(stringifyDRFError(text) || "No se pudo crear la cita.");
   }
-  return JSON.parse(text);
+  return text ? JSON.parse(text) : {};
 };
 
 /**
  * Crear paciente desde el panel del psicólogo
- * Si no envías `psicologo` en payload, el backend intentará inferirlo por el usuario.
+ * Si no envías `psicologo` en payload, el backend intenta inferirlo por el usuario.
+ * Devuelve el JSON del paciente creado (para mostrar alerta con nombre/apellido).
  */
 export const crearPaciente = async (payload) => {
   const res = await apiFetch(`/pacientes/crear/`, {
@@ -67,38 +75,29 @@ export const crearPaciente = async (payload) => {
 
   const text = await res.text();
   if (!res.ok) {
-    let msg = "No se pudo crear el paciente.";
-    try {
-      const j = JSON.parse(text);
-      // Aplanar errores del DRF: {campo: ["err1","err2"], ...}
-      msg = Object.entries(j)
-        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`)
-        .join(" · ");
-    } catch {}
-    throw new Error(msg);
+    throw new Error(stringifyDRFError(text) || "No se pudo crear el paciente.");
   }
-  return JSON.parse(text);
+  return text ? JSON.parse(text) : {};
 };
 
-/** Diarios emocionales visibles para el psicólogo */
+/** Diarios emocionales visibles para el psicólogo (resp: {results: [...]}) */
 export const getDiarios = async (psicologoId) => {
   const id = psicologoId || getPsicologoIdFromStorage();
-  const res = await apiFetch(`/psicologos/diarios/?psicologo_id=${id}`);
+  const res = await apiFetch(`/psicologos/diarios/?psicologo_id=${encodeURIComponent(id)}`);
   if (!res.ok) throw new Error("No se pudieron cargar los diarios");
   return res.json();
 };
 
-/** Sesiones del psicólogo */
+/** Sesiones del psicólogo (resp: {results: [...]}) */
 export const getSesiones = async (psicologoId) => {
   const id = psicologoId || getPsicologoIdFromStorage();
-  const res = await apiFetch(`/psicologos/sesiones/?psicologo_id=${id}`);
+  const res = await apiFetch(`/psicologos/sesiones/?psicologo_id=${encodeURIComponent(id)}`);
   if (!res.ok) throw new Error("No se pudieron cargar las sesiones");
   return res.json();
 };
 
 /**
- * 🔎 Buscar pacientes por nombre/apellido/email/celular
- * Requiere que el PacienteViewSet tenga SearchFilter habilitado en el backend.
+ * 🔎 Buscar pacientes por nombre/apellido/celular (SearchFilter en el ViewSet)
  */
 export const buscarPacientesPorNombre = async (q) => {
   const res = await apiFetch(`/pacientes/?search=${encodeURIComponent(q)}`);

@@ -10,7 +10,8 @@ import Psicologo from "./pages/Psicologo";
 import DiarioEmocional from "./pages/DiarioEmocional";
 import HistorialGrabaciones from "./pages/HistorialGrabaciones";
 import Transcripciones from "./pages/Transcripciones";
-import SugerenciasCitas from "./pages/SugerenciasCitas"; // ⬅️ NUEVO
+// ⬇️ NUEVO
+import SugerenciasCitas from "./pages/SugerenciasCitas";
 
 import { getAccess } from "./services/auth";
 
@@ -55,16 +56,6 @@ export default function App() {
           }
         />
 
-        {/* Vista de sugerencias (mockup semanal) */}
-        <Route
-          path="/psicologo/sugerencias"
-          element={
-            <PrivateRoute>
-              <SugerenciasCitas />
-            </PrivateRoute>
-          }
-        />
-
         {/* Diario emocional */}
         <Route
           path="/diario"
@@ -85,7 +76,7 @@ export default function App() {
           }
         />
 
-        {/* Transcripciones (grabador + textarea) */}
+        {/* Transcripciones */}
         <Route
           path="/transcripciones"
           element={
@@ -95,7 +86,17 @@ export default function App() {
           }
         />
 
-        {/* Panel de administración (frontend propio, no el de Django) */}
+        {/* ⬇️ Sugerencias de horario */}
+        <Route
+          path="/sugerencias"
+          element={
+            <PrivateRoute>
+              <SugerenciasCitas />
+            </PrivateRoute>
+          }
+        />
+
+        {/* Panel de administración (frontend propio) */}
         <Route
           path="/admin"
           element={

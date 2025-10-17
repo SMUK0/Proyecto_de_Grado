@@ -7,19 +7,19 @@ from .views import (
     # Home / Auth
     home_info, me,
 
-    # ViewSets existentes
+    # ViewSets
     PsicologoViewSet, PacienteViewSet, CitaViewSet,
     DisponibilidadViewSet, SolicitudCitaViewSet,
+    DiarioEmocionalViewSet,
+    # Sugerencias (nuevo)
+    SugerenciaCitaViewSet,
 
     # Endpoints Paciente
     proxima_cita, diario_permiso,
 
     # Panel del Psicólogo
-    agenda_semanal, citas_sugeridas, crear_paciente,
+    agenda_semanal, citas_sugeridas,
     diarios_psicologo, sesiones_psicologo,
-
-    # Diario emocional (ViewSet)
-    DiarioEmocionalViewSet,
 
     # KPIs admin (usado por tu Admin.jsx)
     admin_kpis,
@@ -37,6 +37,15 @@ router.register(r"solicitudes-cita", SolicitudCitaViewSet, basename="solicitud-c
 # Diario emocional (CRUD)
 router.register(r"diario-emocional", DiarioEmocionalViewSet, basename="diario-emocional")
 
+# Sugerencias de citas (ML / Random Forest)
+# Endpoints automáticos:
+#   GET    /api/sugerencias/?psicologo_id=&estado=
+#   POST   /api/sugerencias/refresh/?psicologo_id=&days=&duration=
+#   POST   /api/sugerencias/{id}/aprobar/
+#   POST   /api/sugerencias/{id}/rechazar/
+#   POST   /api/sugerencias/aprobar-bulk/
+router.register(r"sugerencias", SugerenciaCitaViewSet, basename="sugerencias")
+
 urlpatterns = [
     # Rutas REST de los ViewSets
     path("", include(router.urls)),
@@ -45,7 +54,8 @@ urlpatterns = [
     path("home/", home_info, name="home-info"),
 
     # Auth (JWT)
-    path("auth/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
+    path("auth/token/", TokenObtainPairView.as_view(), name="token_obtain_pair")
+    ,
     path("auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("auth/me/", me, name="auth-me"),
 
@@ -55,8 +65,8 @@ urlpatterns = [
 
     # ====== Panel del Psicólogo ======
     path("psicologos/agenda/", agenda_semanal, name="agenda-semanal"),
-    path("citas/sugeridas/", citas_sugeridas, name="citas-sugeridas"),
-    path("pacientes/crear/", crear_paciente, name="crear-paciente"),
+    path("citas/sugeridas/", citas_sugeridas, name="citas-sugeridas"),  # tu endpoint simple actual
+
     path("psicologos/diarios/", diarios_psicologo, name="diarios-psicologo"),
     path("psicologos/sesiones/", sesiones_psicologo, name="sesiones-psicologo"),
 

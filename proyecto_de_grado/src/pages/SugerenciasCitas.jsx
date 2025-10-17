@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import "../styles/home.css";
 
 // Genera rangos de 1h: 08:00–09:00 ... 20:00–21:00
-function buildHourRanges(start = 8, end = 21) {
+function buildHourRanges(start = 8, end = 21) { 
   const out = [];
   for (let h = start; h < end; h++) {
     const h1 = String(h).padStart(2, "0");

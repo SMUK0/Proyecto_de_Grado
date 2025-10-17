@@ -7,12 +7,13 @@ from rest_framework import viewsets, filters, status, pagination
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from django.utils import timezone
 from django.core.exceptions import PermissionDenied
+from django.utils.text import slugify
 
-# Modelos y serializers existentes (CRUD base)
+# ───────── modelos/serializers base ─────────
 from .models import Psicologo, Paciente, Cita
 from .serializers import PsicologoSerializer, PacienteSerializer, CitaSerializer
 
-# >>> Módulo Pacientes (HU #1, #5, #6, #16)
+# Pacientes (HU #1, #5, #6, #16)
 from .models import Disponibilidad, SolicitudCita, DiarioPermiso, Usuario
 from .serializers import (
     DisponibilidadSerializer,
@@ -20,7 +21,7 @@ from .serializers import (
     DiarioPermisoSerializer,
 )
 
-# >>> Módulo Psicólogo (agenda, diarios, sesiones)
+# Módulo Psicólogo (agenda, diarios, sesiones)
 from .serializers import (
     PacienteCreateSerializer,
     CitaLiteSerializer,
@@ -32,6 +33,11 @@ try:
     from .models import Sesiones as Sesion
 except Exception:
     from .models import Sesion
+
+# ───────── Sugerencias (nuevo) ─────────
+from .models import SugerenciaCita
+from .serializers import SugerenciaCitaSerializer
+from .services.ml_client import RandomForestClient
 
 
 # ----------------- Home (público) -----------------
@@ -81,6 +87,77 @@ class PacienteViewSet(viewsets.ModelViewSet):
     serializer_class = PacienteSerializer
     filter_backends = [filters.SearchFilter]
     search_fields = ["nombre", "apellido", "numero_celular"]
+    permission_classes = [IsAuthenticated]
+
+    @action(detail=False, methods=["post"], url_path="crear")
+    def crear(self, request):
+        """
+        POST /api/pacientes/crear/
+        Body: {nombre, apellido, numero_celular, direccion, fecha_nacimiento,
+               trastorno_salud_mental, prioridad_clinica?, psicologo? }
+
+        - Si no llega 'psicologo', se infiere por ?psicologo_id o por el usuario logueado.
+        - 'prioridad_clinica' se normaliza contra los choices reales del modelo
+          (acepta valor de BD o label; case/acentos/variantes como 'medio/media'
+           o traducciones tipo 'Medios de comunicación').
+        """
+        data = request.data.copy()
+
+        # ---- resolver psicólogo si no viene en el body
+        if not data.get("psicologo"):
+            qid = request.query_params.get("psicologo_id")
+            if qid:
+                data["psicologo"] = qid
+        if not data.get("psicologo"):
+            ps = (Psicologo.objects.filter(correo_electronico=request.user.email).first()
+                  or Psicologo.objects.filter(email=request.user.email).first())
+            if not ps:
+                u = Usuario.objects.filter(correo_electronico=request.user.email).first()
+                if u and hasattr(u, "psicologo"):
+                    ps = u.psicologo
+            if ps:
+                data["psicologo"] = getattr(ps, "id_psicologo", getattr(ps, "pk", None))
+
+        # ---- normalizar prioridad_clinica
+        try:
+            f = Paciente._meta.get_field("prioridad_clinica")
+            choices = list(f.choices)  # [(db_value, label)]
+            default_val = getattr(f, "default", None)
+            raw = (data.get("prioridad_clinica") or default_val or "").strip()
+
+            def norm(s):
+                return slugify(str(s), allow_unicode=True).replace("-", "")
+
+            if raw:
+                norm_raw = norm(raw)
+                matched = None
+                for db_val, label in choices:
+                    if norm(db_val) == norm_raw or norm(label) == norm_raw:
+                        matched = db_val
+                        break
+                if matched is None:
+                    mapping = {
+                        "alta": "alta", "alto": "alta",
+                        "media": "media", "medio": "media",
+                        "baja": "baja", "bajo": "baja",
+                    }
+                    mapped = mapping.get(norm_raw)
+                    if mapped is not None:
+                        for db_val, label in choices:
+                            if norm(db_val) == norm(mapped) or norm(label) == norm(mapped):
+                                matched = db_val
+                                break
+                data["prioridad_clinica"] = matched if matched is not None else default_val
+            else:
+                data["prioridad_clinica"] = default_val
+        except Exception:
+            pass
+
+        s = PacienteCreateSerializer(data=data)
+        if s.is_valid():
+            obj = s.save()
+            return Response(PacienteCreateSerializer(obj).data, status=status.HTTP_201_CREATED)
+        return Response(s.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 class CitaViewSet(viewsets.ModelViewSet):
@@ -94,7 +171,6 @@ class CitaViewSet(viewsets.ModelViewSet):
     def cancelar(self, request, pk=None):
         """
         POST /api/citas/{id}/cancelar/
-        Marca la cita como 'cancelada'. Solo el paciente dueño o staff puede hacerlo.
         """
         cita = self.get_object()
 
@@ -268,7 +344,6 @@ def _monday(dt_aware: datetime) -> datetime:
 def agenda_semanal(request):
     """
     GET /api/psicologos/agenda/?psicologo_id=1&start=YYYY-MM-DD
-    Retorna agenda de 7 días (lunes-domingo) con las citas del psicólogo.
     """
     try:
         psicologo_id = int(request.GET.get("psicologo_id", "0"))
@@ -322,7 +397,7 @@ def agenda_semanal(request):
 def citas_sugeridas(request):
     """
     GET /api/citas/sugeridas/?psicologo_id=1
-    Sugiere slots (cada 60 min) próximos 7 días de 9-17h sin choques con citas existentes.
+    (simple/heurística; puede convivir con /api/sugerencias del modelo ML)
     """
     try:
         psicologo_id = int(request.GET.get("psicologo_id", "0"))
@@ -354,58 +429,72 @@ def citas_sugeridas(request):
     return Response({"psicologo_id": psicologo_id, "sugerencias": slots[:20]})
 
 
+# ======= Vistas adicionales (compatibilidad) =======
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def crear_paciente(request):
     """
-    POST /api/pacientes/crear/
-    Body: {nombre, apellido, numero_celular, direccion, fecha_nacimiento,
-           trastorno_salud_mental, prioridad_clinica, psicologo? }
-
-    Si no llega 'psicologo', se intenta inferir desde:
-      1) ?psicologo_id= en la URL
-      2) Usuario logueado (por email) -> Psicologo
+    Alternativa function-based para /api/pacientes/crear/
+    (si tu urls.py aún la usa).
     """
     data = request.data.copy()
 
-    # 1) si viene por query
     if not data.get("psicologo"):
         qid = request.query_params.get("psicologo_id")
         if qid:
             data["psicologo"] = qid
 
-    # 2) inferir por usuario/email si aún no hay valor
     if not data.get("psicologo"):
-        ps = None
-        try:
-            try:
-                ps = Psicologo.objects.filter(correo_electronico=request.user.email).first()
-            except Exception:
-                ps = None
-            if not ps:
-                try:
-                    ps = Psicologo.objects.filter(email=request.user.email).first()
-                except Exception:
-                    ps = None
-        except Exception:
-            ps = None
-
+        ps = (Psicologo.objects.filter(correo_electronico=request.user.email).first()
+              or Psicologo.objects.filter(email=request.user.email).first())
         if not ps:
-            try:
-                u = Usuario.objects.filter(correo_electronico=request.user.email).first()
-                if u:
-                    ps = getattr(u, "psicologo", None)
-            except Exception:
-                ps = None
-
+            u = Usuario.objects.filter(correo_electronico=request.user.email).first()
+            if u and hasattr(u, "psicologo"):
+                ps = u.psicologo
         if ps:
             data["psicologo"] = getattr(ps, "id_psicologo", getattr(ps, "pk", None))
+
+    # normalizar prioridad_clinica (misma lógica)
+    try:
+        f = Paciente._meta.get_field("prioridad_clinica")
+        choices = list(f.choices)
+        default_val = getattr(f, "default", None)
+        raw = (data.get("prioridad_clinica") or default_val or "").strip()
+
+        def norm(s):
+            return slugify(str(s), allow_unicode=True).replace("-", "")
+
+        if raw:
+            norm_raw = norm(raw)
+            matched = None
+            for db_val, label in choices:
+                if norm(db_val) == norm_raw or norm(label) == norm_raw:
+                    matched = db_val
+                    break
+            if matched is None:
+                mapping = {
+                    "alta": "alta", "alto": "alta",
+                    "media": "media", "medio": "media",
+                    "baja": "baja", "bajo": "baja",
+                }
+                mapped = mapping.get(norm_raw)
+                if mapped is not None:
+                    for db_val, label in choices:
+                        if norm(db_val) == norm(mapped) or norm(label) == norm(mapped):
+                            matched = db_val
+                            break
+            data["prioridad_clinica"] = matched if matched is not None else default_val
+        else:
+            data["prioridad_clinica"] = default_val
+    except Exception:
+        pass
 
     s = PacienteCreateSerializer(data=data)
     if s.is_valid():
         obj = s.save()
-        return Response(PacienteCreateSerializer(obj).data, status=201)
-    return Response(s.errors, status=400)
+        return Response(PacienteCreateSerializer(obj).data, status=status.HTTP_201_CREATED)
+    return Response(s.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 @api_view(["GET"])
@@ -413,9 +502,6 @@ def crear_paciente(request):
 def diarios_psicologo(request):
     """
     GET /api/psicologos/diarios/?psicologo_id=1
-    Lista diarios de pacientes del psicólogo.
-    - Staff: ve todos los diarios de sus pacientes.
-    - Psicólogo normal: sólo si DiarioPermiso.permitido=True (HU #16).
     """
     try:
         psicologo_id = int(request.GET.get("psicologo_id", "0"))
@@ -444,7 +530,6 @@ def diarios_psicologo(request):
 def sesiones_psicologo(request):
     """
     GET /api/psicologos/sesiones/?psicologo_id=1
-    Últimas sesiones (resúmenes/transcripciones).
     """
     try:
         psicologo_id = int(request.GET.get("psicologo_id", "0"))
@@ -476,30 +561,23 @@ class DiarioEmocionalViewSet(viewsets.ModelViewSet):
       - POST   /api/diario-emocional/
       - PATCH  /api/diario-emocional/{id}/
       - DELETE /api/diario-emocional/{id}/
-    Reglas:
-      - Un paciente ve/crea/edita SOLO sus entradas.
-      - Staff puede filtrar por ?paciente_id o ver todas.
-      - Soporta búsqueda por diferentes posibles nombres de campos.
     """
     serializer_class = DiarioEmocionalSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
-    # tolera modelos con 'titulo/contenido' o 'titulo_dia/descripcion'
     search_fields = ["titulo", "contenido", "titulo_dia", "descripcion"]
     ordering = ["-pk"]
     pagination_class = SmallPage
 
-    # ------- resolver paciente para create (staff y no staff) -------
     def _resolve_paciente(self):
-        pid = self.request.query_params.get("paciente_id") \
-              or self.request.data.get("paciente") \
-              or self.request.data.get("paciente_id")
+        pid = (self.request.query_params.get("paciente_id")
+               or self.request.data.get("paciente")
+               or self.request.data.get("paciente_id"))
         if pid:
             try:
                 return Paciente.objects.get(pk=int(pid))
             except Exception:
                 raise PermissionDenied("Paciente no encontrado.")
-        # si no vino en query/body, probar mapeo por usuario
         try:
             return _get_paciente_from_request(self.request)
         except Exception:
@@ -521,10 +599,6 @@ class DiarioEmocionalViewSet(viewsets.ModelViewSet):
             return qs.none()
 
     def perform_create(self, serializer):
-        """
-        Siempre setea 'paciente'. Si el modelo tiene FK 'psicologo', también la completa
-        con el psicólogo asignado del paciente.
-        """
         p = self._resolve_paciente()
         if not p:
             raise PermissionDenied(
@@ -552,3 +626,166 @@ class DiarioEmocionalViewSet(viewsets.ModelViewSet):
             if instance.paciente_id != p.id_paciente:
                 raise PermissionDenied("No puedes eliminar esta entrada.")
         instance.delete()
+
+
+# ======================================================================
+# ================  SUGERENCIAS DE CITAS (para ML)  ====================
+# ======================================================================
+
+class SugerenciaCitaViewSet(viewsets.ModelViewSet):
+    """
+    Endpoints:
+      - GET    /api/sugerencias/?psicologo_id=1&estado=pendiente
+      - POST   /api/sugerencias/refresh/?psicologo_id=1&days=7&duration=60
+      - POST   /api/sugerencias/{id}/aprobar/
+      - POST   /api/sugerencias/{id}/rechazar/
+      - POST   /api/sugerencias/aprobar-bulk/
+          body: { "ids": [1,2,3], "paciente": <id opcional> }
+    """
+    serializer_class = SugerenciaCitaSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ["notas", "psicologo__nombre", "psicologo__apellido", "paciente__nombre", "paciente__apellido"]
+    ordering = ["-inicio"]
+    queryset = SugerenciaCita.objects.all()
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        pid = self.request.query_params.get("psicologo_id")
+        estado = self.request.query_params.get("estado")
+        if pid:
+            qs = qs.filter(psicologo_id=pid)
+        if estado:
+            qs = qs.filter(estado=estado)
+
+        # Si no es staff, limitar por el psicólogo vinculado al user (si aplica)
+        if not (self.request.user.is_staff or self.request.user.is_superuser):
+            ps = (Psicologo.objects.filter(correo_electronico=self.request.user.email).first()
+                  or Psicologo.objects.filter(email=self.request.user.email).first())
+            if ps:
+                qs = qs.filter(psicologo_id=ps.id_psicologo)
+        return qs
+
+    # -------- helpers --------
+    def _hay_choque(self, psicologo_id, inicio, fin):
+        return Cita.objects.filter(
+            psicologo_id=psicologo_id,
+            fecha_hora__lt=fin,
+            fecha_hora__gte=inicio.replace(minute=0, second=0, microsecond=0)
+        ).exists()
+
+    # -------- actions --------
+    @action(detail=False, methods=["post"], url_path="refresh")
+    def refresh(self, request):
+        """
+        Obtiene sugerencias del cliente ML y las upsertea en DB.
+        params: ?psicologo_id=1&days=7&duration=60
+        """
+        try:
+            psicologo_id = int(request.query_params.get("psicologo_id", "0"))
+        except Exception:
+            return Response({"detail": "psicologo_id inválido"}, status=400)
+
+        if not Psicologo.objects.filter(pk=psicologo_id).exists():
+            return Response({"detail": "Psicólogo no existe"}, status=404)
+
+        days = int(request.query_params.get("days", "7"))
+        duration = int(request.query_params.get("duration", "60"))
+
+        tznow = timezone.now()
+        start = tznow
+        end = tznow + timedelta(days=days)
+
+        client = RandomForestClient()
+        slots = client.predict_slots(psicologo_id, start, end, duration_min=duration)
+
+        creadas, actualizadas, saltadas = 0, 0, 0
+        objs = []
+        for s in slots:
+            inicio, fin = s["inicio"], s["fin"]
+            if self._hay_choque(psicologo_id, inicio, fin):
+                saltadas += 1
+                continue
+            obj, created = SugerenciaCita.objects.update_or_create(
+                psicologo_id=psicologo_id, inicio=inicio,
+                defaults={
+                    "fin": fin,
+                    "score": s.get("score"),
+                    "fuente": "ml",
+                    "estado": "pendiente",
+                }
+            )
+            if created: creadas += 1
+            else: actualizadas += 1
+            objs.append(obj)
+
+        data = SugerenciaCitaSerializer(objs, many=True).data
+        return Response({
+            "creadas": creadas,
+            "actualizadas": actualizadas,
+            "saltadas_por_choque": saltadas,
+            "results": data,
+        })
+
+    @action(detail=True, methods=["post"], url_path="aprobar")
+    def aprobar(self, request, pk=None):
+        sug = self.get_object()
+        if sug.estado != "pendiente":
+            return Response({"detail": "La sugerencia no está pendiente."}, status=400)
+
+        pac_id = request.data.get("paciente") or (sug.paciente_id if sug.paciente_id else None)
+        if not pac_id:
+            return Response({"detail": "Debe indicar 'paciente'."}, status=400)
+
+        if self._hay_choque(sug.psicologo_id, sug.inicio, sug.fin):
+            return Response({"detail": "El horario choca con otra cita."}, status=409)
+
+        cita = Cita.objects.create(
+            paciente_id=pac_id,
+            psicologo_id=sug.psicologo_id,
+            fecha_hora=sug.inicio,
+            estado="pendiente",
+        )
+        sug.estado = "aprobada"
+        sug.save(update_fields=["estado", "actualizado_en"])
+
+        return Response({
+            "detail": "Sugerencia aprobada y cita creada.",
+            "cita_id": getattr(cita, "id_cita", cita.pk),
+        }, status=201)
+
+    @action(detail=True, methods=["post"], url_path="rechazar")
+    def rechazar(self, request, pk=None):
+        sug = self.get_object()
+        if sug.estado != "pendiente":
+            return Response({"detail": "La sugerencia no está pendiente."}, status=400)
+        sug.estado = "rechazada"
+        sug.save(update_fields=["estado", "actualizado_en"])
+        return Response({"detail": "Sugerencia rechazada."})
+
+    @action(detail=False, methods=["post"], url_path="aprobar-bulk")
+    def aprobar_bulk(self, request):
+        """
+        Aprueba múltiples sugerencias:
+        body: { "ids": [1,2,3], "paciente": <id> }
+        """
+        ids = request.data.get("ids") or []
+        pac_id = request.data.get("paciente")
+        if not ids or not isinstance(ids, list):
+            return Response({"detail": "Envia 'ids' como lista."}, status=400)
+        if not pac_id:
+            return Response({"detail": "Envia 'paciente'."}, status=400)
+
+        creadas = []
+        for sug in SugerenciaCita.objects.filter(id__in=ids, estado="pendiente"):
+            if self._hay_choque(sug.psicologo_id, sug.inicio, sug.fin):
+                continue
+            cita = Cita.objects.create(
+                paciente_id=pac_id, psicologo_id=sug.psicologo_id,
+                fecha_hora=sug.inicio, estado="pendiente"
+            )
+            sug.estado = "aprobada"
+            sug.save(update_fields=["estado", "actualizado_en"])
+            creadas.append(getattr(cita, "id_cita", cita.pk))
+
+        return Response({"creadas": creadas, "total": len(creadas)})

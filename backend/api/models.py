@@ -2,6 +2,7 @@
 from datetime import date
 from django.db import models
 from django.core.validators import MinValueValidator, MaxValueValidator
+from django.utils import timezone  # para utilidades en SugerenciaCita
 
 
 # ------------ Núcleo (usuarios/roles) ------------
@@ -239,7 +240,7 @@ class EntrenamientoML(models.Model):
         return f"Entrenamiento #{self.id_entrenamiento} - {self.modelo}"
 
 
-# ------------ Sugerencias de citas (Random Forest) ------------
+# ------------ Sugerencias de citas (Random Forest) - existente ------------
 class CitaSugerida(models.Model):
     ESTADO = (("pendiente", "Pendiente"), ("aceptada", "Aceptada"), ("rechazada", "Rechazada"))
 
@@ -375,3 +376,52 @@ class DiarioPermiso(models.Model):
 
     def __str__(self):
         return f"Permiso diario {self.paciente} → {self.psicologo}: {'SÍ' if self.permitido else 'NO'}"
+
+
+# ------------ NUEVO: Sugerencias de citas (para conectar con tu RF) ------------
+class SugerenciaCita(models.Model):
+    ESTADOS = (
+        ("pendiente", "Pendiente"),
+        ("aprobada", "Aprobada"),
+        ("rechazada", "Rechazada"),
+        ("expirada", "Expirada"),
+    )
+    FUENTES = (
+        ("ml", "Modelo ML"),
+        ("heuristica", "Heurística"),
+        ("manual", "Manual"),
+    )
+
+    psicologo = models.ForeignKey("Psicologo", on_delete=models.CASCADE, related_name="sugerencias_rf")
+    paciente = models.ForeignKey("Paciente", on_delete=models.SET_NULL, null=True, blank=True, related_name="sugerencias_rf")
+
+    # rango sugerido
+    inicio = models.DateTimeField()
+    fin = models.DateTimeField()
+
+    # metadata
+    score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)  # 0–100
+    fuente = models.CharField(max_length=20, choices=FUENTES, default="ml")
+    estado = models.CharField(max_length=20, choices=ESTADOS, default="pendiente")
+    notas = models.TextField(blank=True, default="")
+
+    creado_en = models.DateTimeField(auto_now_add=True)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "sugerencia_cita"
+        indexes = [
+            models.Index(fields=["psicologo", "inicio"]),
+            models.Index(fields=["estado"]),
+        ]
+        unique_together = (("psicologo", "inicio"),)  # evita duplicados exactos
+
+    def __str__(self):
+        return f"Sugerencia({self.psicologo_id} {self.inicio.isoformat()} – {self.estado})"
+
+    @property
+    def duracion_min(self):
+        return int((self.fin - self.inicio).total_seconds() // 60)
+
+    def esta_activa(self):
+        return self.estado == "pendiente" and self.inicio >= timezone.now()
